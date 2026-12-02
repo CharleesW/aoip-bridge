@@ -8,8 +8,8 @@
 <script>
 // Tema antes do primeiro desenho, para a tela nao piscar na cor errada.
 (function () {
-  var pref = 'system';
-  try { pref = localStorage.getItem('aoip-theme') || 'system'; } catch (e) {}
+  var pref = 'dark';
+  try { pref = localStorage.getItem('aoip-theme') || 'dark'; } catch (e) {}
   var dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
   window.applyTheme = function (p) {
     pref = p;
@@ -32,15 +32,16 @@
   --font-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;
   --r-sm:4px;--r-md:6px;--r-lg:8px;
-  /* tema escuro (padrao) */
-  --bg:#171B21;--surface:#1E232B;--field:#262C35;--hover:#2B323C;
-  --border:#2E3540;--border-strong:#3A4350;--border-input:#66727F;
-  --text:#E8ECF0;--text-2:#A8B1BC;--text-3:#8A95A3;
-  --action:#26A88B;--action-hover:#2DB899;--on-action:#0B1513;--focus:#7FD8C4;--select:#E8ECF0;
-  --ok:#4CC39A;--info:#6AA5E8;--warn:#D9A441;--err:#EC7F7F;
-  --ok-bg:rgba(35,139,104,.16);--info-bg:rgba(52,120,200,.18);--warn-bg:rgba(183,121,31,.18);--err-bg:rgba(196,71,71,.16);
-  --route:#26A88B;--on-route:#0B1513;--route-att:#1B6F5D;--on-route-att:#D6F2EA;--route-boost:#C98A2B;--on-route-boost:#171B21;
-  --meter-track:#0F1216;--grid-line:#262C35;--on-danger:#1A0A0A;--scrim:rgba(8,10,13,.6);
+  /* tema escuro (padrao) = grafite dos Live Audio Tools (LiveAudioTools/shared/LATLookAndFeel.h) */
+  --bg:#121417;--surface:#1A1D22;--field:#22262C;--hover:#2A2F36;--well:#0F1114;--sunk:#0D0F12;
+  --border:#2C3138;--border-strong:#353B43;--border-input:#2C3138;
+  --text:#E6E8EB;--text-2:#8B929B;--text-3:#7C848E;
+  --action:#3FC28A;--action-hover:#52CC97;--on-action:#0D0F12;--focus:#8FDDB9;--select:#E6E8EB;
+  --ok:#2FD158;--info:#4EA4F5;--warn:#E8A33D;--err:#E5605B;
+  --ok-bg:rgba(47,209,88,.10);--info-bg:rgba(78,164,245,.12);--warn-bg:rgba(232,163,61,.12);--err-bg:rgba(229,96,91,.12);
+  --route:#3FC28A;--on-route:#0D0F12;--route-att:#1E5A43;--on-route-att:#D3F2E3;--route-boost:#E8A33D;--on-route-boost:#0D0F12;
+  --meter-track:#0D0F12;--m-g:#2FD158;--m-y:#FFD60A;--m-r:#FF3B30;--grid-line:#22262C;--on-danger:#0D0F12;--scrim:rgba(5,6,8,.65);
+  --shadow:0 1.5px 0 rgba(0,0,0,.28),0 3px 3px rgba(0,0,0,.14);--hi:inset 0 1px 0 rgba(255,255,255,.06);
   color-scheme:dark;
 }
 :root[data-theme="light"]{
@@ -51,7 +52,7 @@
   --ok:#1B7455;--info:#2B66AD;--warn:#8A5A10;--err:#B03A3A;
   --ok-bg:#E3F3ED;--info-bg:#E4EEFA;--warn-bg:#FBF0DC;--err-bg:#FBE6E6;
   --route:#1B7F69;--on-route:#FFFFFF;--route-att:#8CC9BA;--on-route-att:#0B2A23;--route-boost:#C98A2B;--on-route-boost:#171B21;
-  --meter-track:#E3E8ED;--grid-line:#E6EAEF;--on-danger:#FFFFFF;--scrim:rgba(23,27,33,.35);
+  --meter-track:#E3E8ED;--m-g:#1E9E43;--m-y:#C9A400;--m-r:#D62F25;--well:#EEF1F4;--sunk:#D5DBE2;--shadow:0 1px 2px rgba(23,27,33,.12);--hi:none;--grid-line:#E6EAEF;--on-danger:#FFFFFF;--scrim:rgba(23,27,33,.35);
   color-scheme:light;
 }
 *{box-sizing:border-box}
@@ -215,13 +216,81 @@ tbody th .m.clip::after{content:"";position:absolute;right:0;top:-2px;bottom:-2p
   #gain input{flex:1 1 160px}
   .gridwrap{max-height:60vh}
 }
+
+/* ---------------------------------------------------------------------------
+   Visual Live Audio Tools (igual aos plugins VST e aos outros apps): fundo grafite,
+   cartoes sem borda, titulos pequenos em maiusculas com barra na cor do produto,
+   controles em relevo com sombra suave, chaves em pilula, medidores em tres zonas.
+   --------------------------------------------------------------------------- */
+body{font-size:13.5px}
+header{border-bottom-color:var(--border);min-height:46px;padding-block:8px}
+header .mark{width:22px;height:22px}
+header h1{font-size:16px;font-weight:700;letter-spacing:0}
+header .ver{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--text-3)}
+section{border:none;box-shadow:var(--hi);border-radius:8px;padding:14px 16px 16px}
+h2,details summary{display:flex;align-items:center;gap:7px;font-size:11px;line-height:16px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--text-2);margin:0 0 8px}
+h2::before,details summary::before{content:"";flex:none;width:3px;height:10px;border-radius:1.5px;background:var(--action)}
+details summary{list-style:none;margin:0}
+details summary::-webkit-details-marker{display:none}
+details summary::after{content:"";width:6px;height:6px;margin-left:4px;border:solid var(--text-2);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+details[open] summary::after{transform:rotate(45deg) translate(-2px,-1px)}
+details[open] summary{margin-bottom:12px}
+h3{font-size:12px;font-weight:700;color:var(--text);letter-spacing:.02em}
+dialog h3{font-size:15px}
+.sub{font-size:12.5px}
+/* botoes e campos em relevo */
+button,select,input{border-radius:6px}
+button{background:var(--field);border:1px solid transparent;box-shadow:var(--shadow),var(--hi);font-weight:600;font-size:13px;padding:6px 12px}
+button:hover{background:var(--hover)}
+button:active{box-shadow:none;transform:translateY(1px)}
+button.primary{background:var(--action);border-color:transparent;color:var(--on-action);box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.25)}
+button.primary:hover{background:var(--action-hover);border-color:transparent}
+button.subtle{box-shadow:none;background:none}
+button.danger{border-color:transparent;box-shadow:var(--shadow)}
+select{background:var(--field);border:1px solid transparent;box-shadow:var(--shadow),var(--hi);appearance:none;-webkit-appearance:none;padding-right:28px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238B929B' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center}
+select:hover{background-color:var(--hover)}
+input:not([type=checkbox]):not([type=range]){background:var(--well);border:1px solid var(--border)}
+input:not([type=checkbox]):not([type=range]):focus{border-color:var(--action);outline:none}
+option{background:var(--field);color:var(--text)}
+/* caixa de marcar vira chave (pilula), como nos plugins */
+input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;width:28px!important;height:16px;padding:0;border:0;border-radius:8px;background:var(--sunk);cursor:pointer;flex:none;transition:background .12s}
+input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--text-2);box-shadow:0 1px 0 rgba(0,0,0,.3);transition:left .12s}
+input[type=checkbox]:checked{background:var(--action)}
+input[type=checkbox]:checked::after{left:14px;background:var(--text)}
+input[type=checkbox]:hover{filter:brightness(1.25)}
+.form input[type=checkbox]{margin:0 8px 0 0;vertical-align:-3px}
+input[type=range]{accent-color:var(--action);height:16px}
+/* cartoes internos em relevo, sem borda */
+.step,.slot{border:none;background:var(--field);box-shadow:var(--shadow),var(--hi);border-radius:6px}
+.alert{border-radius:6px}
+.empty{border-color:var(--border);background:var(--well)}
+/* matriz e tabelas no "poco" escuro dos graficos */
+.gridwrap{border:none;background:var(--well);border-radius:6px}
+thead th,tbody th,.ctl tbody th{background:var(--surface)}
+td{border-right-color:var(--grid-line);border-bottom-color:var(--grid-line)}
+td.on{box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+tbody th .m{width:40px;height:5px;border-radius:2.5px;background:var(--meter-track)}
+table.diag td,table.diag th{background:none}
+table.diag tbody tr+tr td{border-top:1px solid var(--grid-line)}
+/* abas (painel aberto sozinho): segmentado escuro, como Fala/Canto */
+.tabs{gap:2px;padding-top:var(--s4)}
+.tabs button{border-radius:6px;box-shadow:none;background:none;color:var(--text-2);border:0}
+.tabs button[aria-selected="true"]{background:var(--field);color:var(--text);box-shadow:var(--shadow),var(--hi)}
+.badge{font-weight:600}
+dialog{border:none;box-shadow:0 12px 40px rgba(0,0,0,.5),var(--hi)}
+kbd{box-shadow:none}
+/* barra de rolagem discreta */
+*{scrollbar-color:var(--border-strong) transparent}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:5px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-track{background:transparent}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}button:active{transform:none}}
 </style>
 </head>
 <body>
 <header>
-  <svg class="mark" viewBox="0 0 24 24" role="img" aria-label="AOIP-Bridge"><path d="M4 18H8C12.5 18 11.5 6 16 6H20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="4" cy="18" r="2.6" fill="currentColor"/><circle cx="20" cy="6" r="2.6" fill="currentColor"/><circle cx="12" cy="12" r="3" fill="#26A88B" stroke="var(--bg)" stroke-width="1.2"/></svg>
-  <h1>AOIP-Bridge</h1><span class="ver" title="Versão do programa">v{{VERSAO}} · {{SISTEMA}}</span><button class="primary small" id="updBtn" hidden></button><span class="badge" id="pill" role="status">iniciando…</span>
+  <svg class="mark" viewBox="0 0 24 24" role="img" aria-label="AOIP-Bridge"><rect width="24" height="24" rx="5.5" fill="#171B21"/><g transform="translate(3.6 3.6) scale(.7)"><path d="M4 18H8C12.5 18 11.5 6 16 6H20" fill="none" stroke="#E8ECF0" stroke-width="2.2" stroke-linecap="round"/><circle cx="4" cy="18" r="2.6" fill="#E8ECF0"/><circle cx="20" cy="6" r="2.6" fill="#E8ECF0"/><circle cx="12" cy="12" r="3" fill="#26A88B" stroke="#171B21" stroke-width="1.2"/></g></svg>
+  <h1>AOIP-Bridge</h1><span class="ver" title="Versão do programa">LIVE AUDIO TOOLS · v{{VERSAO}} · {{SISTEMA}}</span><button class="primary small" id="updBtn" hidden></button><span class="badge" id="pill" role="status">iniciando…</span>
   <span class="sp"></span>
   <label class="theme">Tema<select id="theme" aria-label="Tema da interface"><option value="system">Sistema</option><option value="dark">Escuro</option><option value="light">Claro</option></select></label>
   <button class="subtle" id="quit" title="Fecha o programa e para o áudio">Encerrar</button>
@@ -486,7 +555,7 @@ function renderGrids() {
     const v = (k === 'tx' ? S.lvIn : S.lvRx)[i] || 0;
     const db = v > 0 ? 20 * Math.log10(v) : -99;
     el.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
-    el.style.background = db > -1 ? 'var(--err)' : db > -12 ? 'var(--warn)' : 'var(--ok)';
+    el.style.background = db > -1 ? 'var(--m-r)' : db > -6 ? 'var(--m-y)' : 'var(--m-g)';
     el.parentElement.classList.toggle('clip', db > -1);
   }
   renderGain();

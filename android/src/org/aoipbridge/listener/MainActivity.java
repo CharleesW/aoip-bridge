@@ -66,8 +66,7 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getPreferences(MODE_PRIVATE);
-        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        c = Palette.of(night);
+        c = Palette.of(true); // sempre grafite, como os plugins e o programa do PC
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         systemBars();
         buildScreen();
@@ -132,15 +131,24 @@ public final class MainActivity extends Activity {
         return p;
     }
 
-    /** Bloco com titulo (superficie, borda fina, sem sombra). */
+    /** Bloco como nos plugins: cartao sem borda e titulo pequeno em maiusculas com barra verde. */
     private LinearLayout card(LinearLayout root, String title) {
         LinearLayout k = new LinearLayout(this);
         k.setOrientation(LinearLayout.VERTICAL);
-        k.setBackground(box(c.surface, c.border, 8));
-        k.setPadding(dp(16), dp(14), dp(16), dp(16));
+        k.setBackground(box(c.surface, 0, 8));
+        k.setPadding(dp(14), dp(12), dp(14), dp(14));
         root.addView(k, lp(-1, -2, dp(12)));
-        TextView t = text(k, title, 16, c.text, true);
+        LinearLayout tr = new LinearLayout(this);
+        tr.setGravity(Gravity.CENTER_VERTICAL);
+        View bar = new View(this);
+        bar.setBackground(box(c.action, 0, 1.5f));
+        tr.addView(bar, new LinearLayout.LayoutParams(dp(3), dp(10)));
+        TextView t = text(tr, title.toUpperCase(new java.util.Locale("pt", "BR")), 11, c.text2, true);
+        t.setLetterSpacing(0.07f);
+        t.setPadding(dp(7), 0, 0, 0);
+        t.setContentDescription(title);
         if (Build.VERSION.SDK_INT >= 28) t.setAccessibilityHeading(true);
+        k.addView(tr);
         return k;
     }
 
@@ -149,12 +157,13 @@ public final class MainActivity extends Activity {
         TextView l = text(parent, label, 13, c.text2, false);
         l.setPadding(0, dp(12), 0, dp(6));
         LinearLayout f = new LinearLayout(this);
-        f.setBackground(box(c.field, c.borderInput, 6));
+        f.setBackground(box(c.field, 0, 6));
+        f.setElevation(dp(1.5f));
         f.setMinimumHeight(dp(48));
         f.setGravity(Gravity.CENTER_VERTICAL);
         Spinner s = new Spinner(this, Spinner.MODE_DROPDOWN);
         s.setBackgroundTintList(ColorStateList.valueOf(c.text2));
-        s.setPopupBackgroundDrawable(box(c.surface, c.border, 8));
+        s.setPopupBackgroundDrawable(box(c.field, 0, 8));
         s.setContentDescription(label);
         setItems(s, new ArrayList<String>());
         f.addView(s, new LinearLayout.LayoutParams(-1, -2));
@@ -198,27 +207,23 @@ public final class MainActivity extends Activity {
     private void buildScreen() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(20), dp(16), dp(24));
+        root.setPadding(dp(16), dp(12), dp(16), dp(24));
 
         // Cabecalho: simbolo, nome com a versao, e estado
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(new Widgets.BrandMark(this, c.text, c.bg), new LinearLayout.LayoutParams(dp(36), dp(36)));
+        head.addView(new Widgets.AppIcon(this), new LinearLayout.LayoutParams(dp(32), dp(32)));
         LinearLayout names = new LinearLayout(this);
         names.setOrientation(LinearLayout.VERTICAL);
         names.setPadding(dp(10), 0, dp(8), 0);
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setGravity(Gravity.BOTTOM);
-        TextView title = text(titleRow, "AoIP Escuta", 20, c.text, true);
+        TextView title = text(names, "AoIP Escuta", 18, c.text, true);
+        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         String ver = version();
-        if (!ver.isEmpty()) {
-            TextView v = text(titleRow, "v" + ver, 13, c.text3, false);
-            v.setPadding(dp(8), 0, 0, dp(2));
-            v.setContentDescription("versão " + ver);
-        }
-        names.addView(titleRow);
-        text(names, "AOIP-Bridge", 12, c.text3, false);
+        TextView brand = text(names, "LIVE AUDIO TOOLS" + (ver.isEmpty() ? "" : " · v" + ver), 10, c.text3, true);
+        brand.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        brand.setLetterSpacing(0.06f);
+        if (!ver.isEmpty()) brand.setContentDescription("Live Audio Tools, versão " + ver);
         head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
         badge = new LinearLayout(this);
         badge.setGravity(Gravity.CENTER_VERTICAL);
@@ -229,6 +234,11 @@ public final class MainActivity extends Activity {
         badgeText.setPadding(dp(6), 0, 0, 0);
         head.addView(badge);
         root.addView(head);
+        View sepLine = new View(this);
+        sepLine.setBackgroundColor(c.line);
+        LinearLayout.LayoutParams sl = lp(-1, dp(1), dp(12));
+        sl.leftMargin = -dp(16); sl.rightMargin = -dp(16);
+        root.addView(sepLine, sl);
 
         status = text(root, "", 14, c.text2, false);
         status.setPadding(0, dp(12), 0, 0);
@@ -280,7 +290,7 @@ public final class MainActivity extends Activity {
         button.setTextSize(18);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         button.setStateListAnimator(null);
-        button.setElevation(0);
+        button.setElevation(dp(2));
         root.addView(button, lp(-1, dp(56), dp(16)));
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { if (Engine.playing == null) start(); else stop(); }
@@ -362,7 +372,7 @@ public final class MainActivity extends Activity {
         button.setText(on ? "Parar" : "Ouvir");
         button.setEnabled(enabled);
         int fill = on ? c.field : enabled ? c.action : c.neutralBg;
-        int stroke = on ? c.borderInput : 0;
+        int stroke = 0;
         Drawable content = box(fill, stroke, 8);
         int rippleColor = on ? (c.dark ? 0x33FFFFFF : 0x22000000) : 0x33FFFFFF;
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), content, box(0xFF000000, 0, 8)));

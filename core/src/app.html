@@ -8,48 +8,58 @@
 <script>
 // Mesmo tema do painel (guardado em aoip-theme; "sistema" segue o computador).
 (() => {
-  let t = 'system';
-  try { t = localStorage.getItem('aoip-theme') || 'system'; } catch (e) {}
+  let t = 'dark';
+  try { t = localStorage.getItem('aoip-theme') || 'dark'; } catch (e) {}
   const dark = t === 'dark' || (t === 'system' && !matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 })();
 </script>
 <style>
-:root{--bg:#171B21;--surface:#1E232B;--hover:#2B323C;--border:#2E3540;--text:#E8ECF0;--text-2:#A8B1BC;--text-3:#8A95A3;--ok:#4CC39A;--err:#EC7F7F;--action:#26A88B;--on-action:#0B1513;--focus:#7FD8C4}
-:root[data-theme="light"]{--bg:#F4F6F8;--surface:#FFFFFF;--hover:#EEF1F4;--border:#D5DBE2;--text:#171B21;--text-2:#4A5564;--text-3:#5F6B79;--ok:#1B7455;--err:#B03A3A;--action:#1B7F69;--on-action:#FFFFFF;--focus:#1B7F69}
+:root{--bg:#121417;--surface:#1A1D22;--field:#22262C;--hover:#2A2F36;--border:#2C3138;--text:#E6E8EB;--text-2:#8B929B;--text-3:#7C848E;--ok:#2FD158;--err:#E5605B;--action:#3FC28A;--on-action:#0D0F12;--focus:#8FDDB9;
+  --shadow:0 1.5px 0 rgba(0,0,0,.28),0 3px 3px rgba(0,0,0,.14);--hi:inset 0 1px 0 rgba(255,255,255,.06)}
+:root[data-theme="light"]{--bg:#F4F6F8;--surface:#FFFFFF;--field:#FFFFFF;--hover:#EEF1F4;--border:#D5DBE2;--text:#171B21;--text-2:#4A5564;--text-3:#5F6B79;--ok:#1B7455;--err:#B03A3A;--action:#1B7F69;--on-action:#FFFFFF;--focus:#1B7F69;--shadow:0 1px 2px rgba(23,27,33,.12);--hi:none}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
-body{display:grid;grid-template-columns:212px 1fr;background:var(--bg);color:var(--text);font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-nav{display:flex;flex-direction:column;gap:2px;padding:16px 10px;border-right:1px solid var(--border);background:var(--surface)}
-.brand{display:flex;align-items:center;gap:10px;padding:0 8px 14px}
-.brand svg{width:30px;height:30px}
-.brand b{display:block;font-size:15px}.brand small{color:var(--text-3);font-size:11px}
-nav button{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;border:0;border-radius:6px;background:none;color:var(--text-2);font:inherit;text-align:left;cursor:pointer}
-nav button:hover{background:var(--hover)}
-nav button[aria-current="page"]{background:var(--hover);color:var(--text);font-weight:600}
+/* Visual Live Audio Tools: grafite, lista de secoes num cartao, item escolhido em relevo com barra na cor do produto */
+body{display:grid;grid-template-columns:214px 1fr;background:var(--bg);color:var(--text);font:13.5px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+nav{display:flex;flex-direction:column;padding:0 10px 12px;border-right:1px solid var(--border);background:var(--bg)}
+.brand{display:flex;align-items:center;gap:10px;height:46px;margin:0 -10px 10px;padding:0 14px;border-bottom:1px solid var(--border)}
+.brand svg{width:22px;height:22px;flex:none}
+.brand b{display:block;font-size:16px;line-height:18px;font-weight:700}.brand small{display:block;color:var(--text-3);font-size:9.5px;font-weight:700;letter-spacing:.06em;white-space:nowrap}
+.list{display:flex;flex-direction:column;gap:2px;padding:4px;border-radius:8px;background:var(--surface);box-shadow:var(--hi)}
+nav button{position:relative;display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:7px 12px;border:0;border-radius:6px;background:none;color:var(--text-2);font:inherit;text-align:left;cursor:pointer}
+nav button:hover{color:var(--text);background:rgba(255,255,255,.03)}
+nav button[aria-current="page"]{background:var(--field);color:var(--text);font-weight:600;box-shadow:var(--hi)}
+nav button[aria-current="page"]::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:1.5px;background:var(--action)}
 nav button:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--text-3);flex:none}
-.dot.on{background:var(--ok)}.dot.off{background:var(--err)}
-.sep{margin:12px 10px 4px;color:var(--text-3);font-size:11px}
+.dot.on{background:var(--ok);box-shadow:0 0 6px rgba(47,209,88,.45)}.dot.off{background:var(--err)}
+.sep{margin:10px 4px 6px;color:var(--text-3);font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
 main{position:relative;min-width:0}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
 .off-msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;padding:24px;text-align:center;background:var(--bg)}
 .off-msg p{margin:0;max-width:46ch;color:var(--text-2)}
-.off-msg button{padding:9px 18px;border:0;border-radius:6px;background:var(--action);color:var(--on-action);font:600 14px/1 inherit;cursor:pointer}
+.off-msg button{padding:9px 18px;border:0;border-radius:6px;background:var(--action);color:var(--on-action);font:600 13.5px/1 inherit;cursor:pointer;box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.25)}
 [hidden]{display:none!important}
-.foot button{margin-top:6px;border:1px solid var(--border)}.foot button.sure{border-color:var(--err);color:var(--err)}
-.foot{margin-top:auto;padding:8px 10px 0;color:var(--text-3);font-size:11px}
+.foot button{margin-top:6px;padding:7px 10px;border:0;border-radius:6px;background:var(--field);color:var(--text);font:600 12.5px/1.2 inherit;cursor:pointer;box-shadow:var(--shadow),var(--hi);text-align:center;justify-content:center}
+.foot button:hover{background:var(--hover)}
+.foot button.sure{background:var(--err);color:#0D0F12}
+.foot{margin-top:auto;padding:8px 4px 0;color:var(--text-3);font-size:11px}
 </style>
 </head>
 <body>
 <nav aria-label="Partes do programa">
-  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18H8C12.5 18 11.5 6 16 6H20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="4" cy="18" r="2.6" fill="currentColor"/><circle cx="20" cy="6" r="2.6" fill="currentColor"/><circle cx="12" cy="12" r="3" fill="#26A88B"/></svg><span><b>AOIP-Bridge</b><small>v{{VERSAO}} · {{SISTEMA}}</small></span></div>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#171B21"/><g transform="translate(3.6 3.6) scale(.7)"><path d="M4 18H8C12.5 18 11.5 6 16 6H20" fill="none" stroke="#E8ECF0" stroke-width="2.2" stroke-linecap="round"/><circle cx="4" cy="18" r="2.6" fill="#E8ECF0"/><circle cx="20" cy="6" r="2.6" fill="#E8ECF0"/><circle cx="12" cy="12" r="3" fill="#26A88B" stroke="#171B21" stroke-width="1.2"/></g></svg><span><b>AOIP-Bridge</b><small title="AOIP-Bridge {{VERSAO}} para {{SISTEMA}}">LIVE AUDIO TOOLS · v{{VERSAO}}</small></span></div>
+  <div class="list">
   <button data-v="rede">Rede (Controller)</button>
   <button data-v="mesa"><span class="dot" id="dMesa"></span>Mesa</button>
   <button data-v="virtual"><span class="dot" id="dVirtual"></span>Placa virtual</button>
+  </div>
   <div class="sep">Diagnóstico</div>
+  <div class="list">
   <button data-v="diagMesa">Da mesa</button>
   <button data-v="diagVirtual">Da placa virtual</button>
+  </div>
   <div class="foot" id="foot"><span id="footText"></span><button id="mesaOff" hidden>Desligar a mesa</button></div>
 </nav>
 <main>
