@@ -107,11 +107,14 @@ code{font-family:var(--font-mono);font-size:12px;background:var(--field);padding
 .step.info .ic{color:var(--info)}
 
 /* formulario */
-.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--s3);align-items:end}
-.form label{display:grid;gap:var(--s1);color:var(--text-2);font-size:12px}
+/* Todas as caixas na mesma linha: titulo de uma linha so (16 px), caixa, e o texto de ajuda embaixo. */
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--s3) var(--s3);align-items:start}
+.form label{display:grid;grid-template-rows:16px auto;align-content:start;gap:var(--s1);color:var(--text-2);font-size:12px;line-height:16px;white-space:nowrap;min-width:0}
+.form label .msg{white-space:normal;line-height:1.35}
+.form>div,.form>button{margin-top:calc(16px + var(--s1))}
 .form input,.form select{width:100%}
 .form input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:-2px}
-.form label.check{align-self:center}
+.form label.check{grid-template-rows:auto;padding-top:calc(16px + var(--s1) + 8px)}
 [hidden]{display:none!important}
 button.small{padding:3px 10px;font-size:12px}
 /* Dentro do programa (janela unica): a moldura ja mostra marca, abas e Encerrar */
@@ -144,6 +147,12 @@ table.diag .bad{color:var(--err)}table.diag .warn{color:var(--warn)}
 .ctl button.ren{background:none;border:none;padding:0;color:var(--text-3);cursor:pointer;font-size:11px;writing-mode:horizontal-tb;margin-bottom:2px}
 .ctl .tag{font-size:10px;color:var(--text-3);font-weight:400}
 .ctl .clk{color:var(--info);font-size:10px;font-weight:600}
+.ctl .net{display:block;margin-top:2px;font-size:10.5px;font-weight:500;color:var(--text-3);white-space:nowrap}
+.ctl .net.ok{color:var(--text-2)}.ctl .net.warn{color:var(--warn)}.ctl .net.bad{color:var(--err)}
+.mon output{color:var(--text);font-weight:600}
+.monlv{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;max-width:520px;margin-top:var(--s3);color:var(--text-2);font-size:12px}
+.monlv .m{display:block;height:8px;border-radius:4px;background:var(--sunk,var(--field));overflow:hidden}
+.monlv .m i{display:block;height:100%;width:0;background:var(--m-g);transition:width .12s linear}
 .bar{display:flex;gap:var(--s2);align-items:center;margin-bottom:var(--s3);flex-wrap:wrap}
 .bar .sp{flex:1}
 details summary{cursor:pointer;font-weight:600;font-size:16px}
@@ -324,17 +333,31 @@ kbd{box-shadow:none}
     <div id="alert" role="alert"></div>
   </section>
 
+  <section id="monSec" class="local mon" hidden>
+    <h2>Monitor: ouvir no computador</h2>
+    <p class="sub">Escolha a máquina e o canal que quer ouvir, e em qual saída deste computador (fone, caixa, placa). Muda na hora. Nada é enviado para a rede.</p>
+    <div class="form">
+      <label>Saída deste computador<select id="mOut"></select></label>
+      <label>Máquina<select id="mSrc"></select></label>
+      <label>Canal do lado esquerdo<select id="mL"></select></label>
+      <label>Canal do lado direito<select id="mR"></select></label>
+      <label>Volume <output id="mGv"></output><input type="range" id="mGain" min="0" max="150" step="1"></label>
+      <div><button id="mStop" type="button">Parar de ouvir</button></div>
+    </div>
+    <div class="monlv" aria-hidden="true"><span>Esq.</span><span class="m"><i id="mLvL"></i></span><span>Dir.</span><span class="m"><i id="mLvR"></i></span></div>
+    <div class="hint" id="mHint"></div>
+  </section>
+
   <section id="setup" class="local">
     <details id="setupBox">
       <summary>Configuração</summary>
       <p class="sub" style="margin-top:8px">Mudanças aqui reiniciam o áudio por alguns segundos.</p>
       <div class="form">
         <label id="lDev">Placa de áudio<select id="fDev" aria-describedby="fDevMsg"></select><span class="msg" id="fDevMsg"></span></label>
-        <label class="vonly" hidden>Canais da placa virtual (entradas e saídas)<select id="fCard"></select></label>
-        <label class="vonly" hidden>Latência da placa virtual (tamanho do bloco)<select id="fBuf"></select></label>
-        <label class="vonly winonly check" hidden><span><input type="checkbox" id="fSys">Capturar som do Windows</span><span class="msg" id="fSysMsg">Vai para a rede num fluxo à parte, fora da matriz.</span></label>
+        <label class="vonly" hidden>Canais da placa virtual<select id="fCard"></select></label>
+        <label class="vonly" hidden>Latência da placa virtual<select id="fBuf"></select></label>
         <label>Placa de rede<select id="fIf" aria-describedby="fIfMsg"></select><span class="msg" id="fIfMsg">O IP é lido sozinho a cada vez que o programa abre.</span></label>
-        <label>Nome que aparece na rede (Dante Controller)<input id="fName" maxlength="24" autocomplete="off" aria-describedby="fNameMsg"><span class="msg" id="fNameMsg"></span></label>
+        <label>Nome na rede<input id="fName" maxlength="24" autocomplete="off" aria-describedby="fNameMsg"><span class="msg" id="fNameMsg"></span></label>
         <label>Canais enviados para a rede<select id="fTx"></select></label>
         <label id="lRate">Taxa de amostragem da placa<select id="fRate">
           <option value="0">Automática: 48000 Hz se a placa aceitar</option>
@@ -342,7 +365,7 @@ kbd{box-shadow:none}
           <option value="48000">48000 Hz (igual à rede, sem conversão)</option>
           <option value="88200">88200 Hz (convertido para a rede)</option>
           <option value="96000">96000 Hz (convertido para a rede)</option></select></label>
-        <label>Folga contra falhas (latência extra)<select id="fLat">
+        <label>Folga contra falhas<select id="fLat">
           <option value="2">2 ms: rede cabeada e computador folgado</option>
           <option value="4">4 ms: recomendado</option>
           <option value="8">8 ms: se houver estalos</option>
@@ -434,13 +457,25 @@ function renderSteps() {
   else if (S.ptp) h.push(step('ok', 'Relógio da rede (PTP)', clockText()));
   else h.push(step('bad', 'Relógio da rede (PTP)', 'Não encontrado. No Dante Controller, abra um dispositivo, vá em <b>AES67 Config</b>, ligue o AES67 e reinicie o dispositivo.'));
   const flows = Math.ceil(S.ntx / 8);
-  if (S.running && S.ptp) h.push(step('ok', 'Enviando', `${S.ntx} canais em ${flows} fluxo(s) chamados “${esc(netName())} : 1…”. Podem levar 30 s para aparecer no Dante Controller.`));
+  if (isMon()) {
+    // Monitor: o primeiro item e a saida, e o ultimo e o que esta tocando.
+    h[0] = S.running ? step('ok', 'Saída deste computador', `${esc(S.device)}: ${S.outs} saídas, ${S.rate} Hz`)
+      : step(S.cfg.device ? 'bad' : 'warn', 'Saída deste computador', S.cfg.device ? 'Não abriu. Veja o aviso abaixo.' : 'Escolha a saída no Monitor, abaixo.');
+    const m = S.mon;
+    h.push(!m ? step('warn', 'Ouvindo', 'Nada escolhido. Escolha a máquina e o canal abaixo.')
+      : S.active[0] ? step('ok', 'Ouvindo', `${esc(m.flow)}, canal ${m.l + 1}${m.r !== m.l ? ' e ' + (m.r + 1) : ' (mono)'}`)
+      : step('warn', 'Ouvindo', `Esperando o som de ${esc(m.flow)} chegar.`));
+  } else if (S.running && S.ptp) h.push(step('ok', 'Enviando', `${S.ntx} canais em ${flows} fluxo(s) chamados “${esc(netName())} : 1…”. Podem levar 30 s para aparecer no Dante Controller.`));
   else h.push(step('', 'Enviando', 'Começa quando o relógio sincronizar.'));
   $('steps').innerHTML = h.join('');
   const ok = S.running && S.ptp;
   setPill(ok ? 'ok' : (S.running ? 'warn' : ''), ok ? 'funcionando' : (S.running ? 'sem relógio' : 'parado'));
+  // A placa caiu e voltou sozinha: avisa por 30 minutos, com os horarios.
+  const hm = t => new Date(t * 1000).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
+  const back = S.running && S.cardLost && S.cardBack >= S.cardLost && Date.now() / 1000 - S.cardBack < 1800;
   if (S.error) showAlert(S.error);
   else if (S.notice) showAlert(S.notice, 'warn');
+  else if (back) showAlert(`A placa de áudio desconectou às ${hm(S.cardLost)} e voltou sozinha às ${hm(S.cardBack)}. O som foi religado sem precisar mexer.`, 'info');
   else if (S.under > 0 && S.running) showAlert(`O áudio falhou ${S.under} vez(es). Se ouvir estalos, aumente a folga em Configuração.`, 'warn');
   else showAlert('');
 }
@@ -479,13 +514,12 @@ function renderForm() {
   // (a placa virtual do Mac ainda tem formato fixo: 32x32 a 48 kHz)
   const vset = S.virtual && OS === 'Windows';
   for (const el of document.querySelectorAll('.vonly')) el.hidden = !vset;
-  $('lDev').hidden = !!S.virtual;
+  $('lDev').hidden = !!S.virtual || isMon(); // no Monitor a saida e escolhida la em cima
+  $('fTx').closest('label').hidden = isMon(); // o Monitor nao envia nada
   if (vset) {
     $('fCard').innerHTML = [2, 4, 8, 16, 32, 64].map(n => `<option value="${n}"${n === S.cfg.cardCh ? ' selected' : ''}>${n} x ${n}</option>`).join('');
     const kHz = S.cfg.rate === 44100 ? 44.1 : 48;
     $('fBuf').innerHTML = [64, 128, 256, 512].map(n => `<option value="${n}"${n === S.cfg.buffer ? ' selected' : ''}>${n} amostras (${(n / kHz).toFixed(1).replace('.', ',')} ms)</option>`).join('');
-    $('fSys').checked = !!S.cfg.sysAudio;
-    $('fSysMsg').textContent = `Vai para a rede num fluxo à parte, fora da matriz: “${S.auxName || 'este PC - Saida de Audio'}”.`;
     for (const o of $('fRate').options) o.hidden = !['44100', '48000'].includes(o.value);
     if (!['44100', '48000'].includes($('fRate').value)) $('fRate').value = '48000';
   }
@@ -531,6 +565,8 @@ function renderGrids() {
   const chOf = s => { const f = S.flows.find(f => f.name === S.slots[s]); return f ? f.ch : 8; };
   const rxRows = range(S.nrx).filter(c => S.slots[Math.floor(c / 8)] && c % 8 < chOf(Math.floor(c / 8)));
   const key = [S.ins, S.ntx, S.outs, rxRows.join(), netName(), S.slots.join('|')].join('/');
+  if (isMon()) { $('txSec').style.display = $('rxSec').style.display = 'none'; $('engineHint').hidden = true; renderMon(); return; }
+  $('monSec').hidden = true;
   $('txSec').style.display = $('rxSec').style.display = S.running ? '' : 'none';
   const hint = $('engineHint');
   if (!S.running) {
@@ -595,6 +631,71 @@ function renderSlots() {
   if (bad.length) h += `<div class="slot"><small>Fluxos incompatíveis (só 48 kHz): ${bad.map(f => esc(f.name)).join(', ')}</small></div>`;
   $('slots').innerHTML = h;
 }
+
+// ---------------------------------------------------------------- Monitor (ouvir no computador)
+const isMon = () => S && S.mode === 'monitor';
+let monTimer = 0;
+function monSend(flow, l, r) {
+  const gain = +$('mGain').value / 100;
+  clearTimeout(monTimer);
+  monTimer = setTimeout(() => post('/api/monitor', {flow, l, r, gain: gain.toFixed(2)}), 120);
+}
+// Canal escolhido no seletor da esquerda (k = posicao na lista de canais da maquina).
+function monPick(src, k, rWant) {
+  const c = src && src.ch[k];
+  if (!c) return;
+  const same = src.ch.filter(x => x.flow === c.flow);
+  const r = rWant !== undefined && same.some(x => x.c === rWant) ? rWant : (same.find(x => x.c === c.c + 1) || c).c;
+  monSend(c.flow, c.c, r);
+}
+const SYS_OUT = 'Saída padrão do sistema'; // igual a SYSTEM_OUTPUT em state.rs
+function renderMon() {
+  const box = $('monSec');
+  box.hidden = tab !== 'local';
+  // Saida: so placas que tem saida.
+  if (document.activeElement && document.activeElement.closest('#monSec') && document.activeElement.type !== 'range') { monLevels(); return; }
+  const outs = S.devices.filter(d => d.outs > 0).map(d => d.name);
+  if (S.cfg.device && !outs.includes(S.cfg.device)) outs.unshift(S.cfg.device);
+  $('mOut').innerHTML = (S.cfg.device ? '' : '<option value="">escolha a saída</option>') + outs.map(n => { const d = S.devices.find(x => x.name === n);
+    const extra = n === SYS_OUT ? (n === S.cfg.device && S.running && S.device ? ` (agora: ${S.device})` : ' (segue o sistema)') : d ? ` (${d.outs} saídas)` : ' (desconectada)';
+    return `<option value="${esc(n)}"${n === S.cfg.device ? ' selected' : ''}>${esc(n)}${esc(extra)}</option>`; }).join('');
+  const srcs = ctlSources().filter(x => x.ch.length), m = S.mon;
+  const cur = m ? srcs.find(x => x.ch.some(c => c.flow === m.flow)) : null;
+  $('mSrc').innerHTML = (cur ? '' : '<option value="">escolha a máquina</option>') + srcs.map(x => `<option value="${esc(x.id)}"${x === cur ? ' selected' : ''}>${esc(x.name)} (${esc(x.ip)})</option>`).join('');
+  const kL = cur ? cur.ch.findIndex(c => c.flow === m.flow && c.c === m.l) : -1;
+  $('mL').innerHTML = cur ? cur.ch.map((c, k) => `<option value="${k}"${k === kL ? ' selected' : ''}>${esc(c.label)}</option>`).join('') : '<option value="">—</option>';
+  const same = cur && kL >= 0 ? cur.ch.filter(c => c.flow === cur.ch[kL].flow) : [];
+  $('mR').innerHTML = same.length ? same.map(c => `<option value="${c.c}"${c.c === m.r ? ' selected' : ''}>${c.c === m.l ? 'Igual ao esquerdo (mono)' : esc(c.label)}</option>`).join('') : '<option value="">—</option>';
+  $('mL').disabled = $('mR').disabled = !cur;
+  if (document.activeElement !== $('mGain')) $('mGain').value = Math.round((m ? m.gain : 1) * 100);
+  $('mGv').textContent = $('mGain').value + '%';
+  $('mStop').disabled = !m;
+  $('mHint').textContent = !S.running ? (S.cfg.device ? 'A saída escolhida ainda não abriu.' : 'Escolha a saída deste computador.')
+    : !srcs.length ? 'Nenhuma máquina enviando som na rede ainda.'
+    : !m ? 'Escolha a máquina e o canal para ouvir.'
+    : S.active[0] ? '' : 'Esperando o som dessa máquina chegar…';
+  monLevels();
+}
+function monLevels() {
+  const m = S.mon;
+  for (const [id, ch] of [['mLvL', m && m.l], ['mLvR', m && m.r]]) {
+    const v = m ? S.lvRx[ch] || 0 : 0, db = v > 0 ? 20 * Math.log10(v) : -99;
+    $(id).style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
+    $(id).style.background = db > -1 ? 'var(--m-r)' : db > -6 ? 'var(--m-y)' : 'var(--m-g)';
+  }
+}
+$('mSrc').onchange = e => { const src = ctlSources().find(x => x.id === e.target.value); monPick(src, 0); e.target.blur(); };
+$('mL').onchange = e => { const m = S.mon, src = ctlSources().find(x => x.id === $('mSrc').value); monPick(src, +e.target.value, m ? m.r : undefined); e.target.blur(); };
+$('mR').onchange = e => { const m = S.mon; if (m) monSend(m.flow, m.l, +e.target.value); e.target.blur(); };
+$('mGain').oninput = e => { $('mGv').textContent = e.target.value + '%'; const m = S.mon; if (m) monSend(m.flow, m.l, m.r); };
+$('mGain').onchange = e => e.target.blur();
+$('mStop').onclick = () => post('/api/preset', {m: 'rx', kind: 'clear'});
+$('mOut').onchange = async e => {
+  const c = S.cfg, dev = e.target.value; e.target.blur();
+  if (!dev || dev === c.device) return;
+  restartUntil = Date.now() + 15000;
+  await post('/api/setup', {device: dev, iface: c.iface, name: c.name, tx: c.tx, latency: c.latency, rate: c.rate});
+};
 
 document.addEventListener('click', async e => {
   const td = e.target.closest('td[data-k]');
@@ -693,7 +794,7 @@ $('fSave').onclick = async () => {
   if (!validate()) return $('fDev').focus();
   const btn = $('fSave');
   btn.disabled = true; btn.textContent = 'Salvando…';
-  const extra = S.virtual ? {card: $('fCard').value, buffer: $('fBuf').value, sys: $('fSys').checked ? '1' : '0'} : {};
+  const extra = S.virtual ? {card: $('fCard').value, buffer: $('fBuf').value} : {};
   extra.updates = $('fUpd').checked ? '1' : '0';
   const ok = await post('/api/setup', {device: $('fDev').value, iface: $('fIf').value.trim(), name: $('fName').value.trim(), tx: $('fTx').value, latency: $('fLat').value, rate: $('fRate').value, ...extra});
   btn.disabled = false; btn.textContent = 'Salvar e iniciar';
@@ -737,7 +838,7 @@ function showTab(t) {
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false');
   $('ctlSec').hidden = t !== 'ctl';
   $('diagSec').hidden = t !== 'diag';
-  for (const el of [$('sitSec'), ...document.querySelectorAll('section.local')]) el.hidden = t !== 'local';
+  for (const el of [$('sitSec'), ...document.querySelectorAll('section.local')]) el.hidden = t !== 'local' || (el.id === 'monSec' && !isMon());
   if (S && t === 'local') { shape = {}; renderForm(); renderSlots(); renderGrids(); }
   if (S && t === 'ctl') { ctlKey = ''; renderCtl(); }
   if (t === 'diag') diagTick();
@@ -817,10 +918,28 @@ function ctlSources() {
 }
 const same = (r, ch) => r && r[0] === ch.flow && r[1] === ch.c;
 const rxLabel = (n, j) => `${n.virtual ? 'Entrada' : 'Saída da placa'} ${pad2(j + 1)}`;
+// Saude da rede de uma maquina: placa de rede (100 ou 1000), quanto envia e falhas por minuto.
+function netLine(n) {
+  const t = n.net || {};
+  const id = `data-net="${esc(n.id)}"`;
+  if (!t.link && !t.kbps && !t.faults) return `<span class="net" ${id} title="Esta máquina usa uma versão sem esses dados (antes da 0.7.3).">rede: sem dados (versão antiga)</span>`;
+  const mb = t.kbps / 1000, speed = t.link ? `${t.link >= 1000 ? t.link / 1000 + ' Gb/s' : t.link + ' Mb/s'} ${t.wifi ? 'Wi-Fi' : 'cabo'}` : (t.wifi ? 'Wi-Fi' : 'velocidade ?');
+  const tight = t.link && !t.wifi && mb > t.link * 0.6, why = [];
+  if (t.faults) why.push(`${t.faults} falha(s) no último minuto: pacotes perdidos ou atrasados (cabo, switch ou computador sobrecarregado).`);
+  if (t.wifi) why.push('Ligada por Wi-Fi: para áudio ao vivo, prefira cabo.');
+  if (tight) why.push(`Enviando ${n1(mb)} Mb/s numa placa de ${t.link} Mb/s: perto do limite.`);
+  if (t.link === 100 && !t.wifi) why.push('Placa de rede a 100 Mb/s: funciona para poucos canais; com muitos canais use 1000 Mb/s (cabo e switch gigabit).');
+  const cls = t.faults ? 'bad' : why.length ? 'warn' : 'ok';
+  return `<span class="net ${cls}" ${id} title="${esc(why.join(' ') || 'Rede sem problemas.')}">${esc(speed)} · enviando ${n1(mb)} Mb/s · ${t.faults} falha${t.faults === 1 ? '' : 's'}/min</span>`;
+}
 function renderCtl() {
   const srcs = ctlSources(), rxs = S.nodes || [];
   const key = JSON.stringify([srcs.map(s => [s.id, s.ip, s.ch.map(c => c.label + c.flow + c.c)]), rxs.map(n => [n.id, n.routes]), ctlOpen, S.gmIp]);
-  if (key === ctlKey) return;
+  if (key === ctlKey) {
+    // So os numeros da rede mudaram: troca so essas linhas (nao refaz a tabela embaixo do mouse).
+    for (const n of rxs) { const el = document.querySelector(`[data-net="${CSS.escape(n.id)}"]`); if (el) el.outerHTML = netLine(n); }
+    return;
+  }
   ctlKey = key;
   if (!rxs.length) { $('ctlGrid').innerHTML = `<tbody><tr><th style="padding:12px">Procurando máquinas na rede… (o painel mostra as máquinas com o AoIP ligado)</th></tr></tbody>`; return; }
   const open = k => !!ctlOpen[k], clock = ip => ip && ip === S.gmIp ? ' <span class="clk" title="Relógio mestre da rede">RELÓGIO</span>' : '';
@@ -851,7 +970,7 @@ function renderCtl() {
         cells.push(`<td class="sum g${cnt ? ' on' : ''}" data-act="pair" data-rx="${esc(n.id)}" data-src="${esc(s.id)}" title="${cnt ? cnt + ' ligação(ões)' : 'Nenhuma ligação'} de ${esc(s.name)} para ${esc(n.name)}. Clique para ${cnt ? 'desligar' : 'ligar 1 para 1'}.">${cnt || ''}</td>`);
       }
     }
-    h += `<tr class="node"><th><button class="tog" data-act="tog" data-key="r:${esc(n.id)}" aria-expanded="${o}">${o ? '▾' : '▸'} ${esc(n.name)}</button>${clock(n.ip)} <span class="tag">${n.routes.length} entradas${n.own ? ' · este computador' : ''}</span></th>${o ? cells.map(() => '<td class="sum"></td>').join('') : cells.join('')}</tr>`;
+    h += `<tr class="node"><th><button class="tog" data-act="tog" data-key="r:${esc(n.id)}" aria-expanded="${o}">${o ? '▾' : '▸'} ${esc(n.name)}</button>${clock(n.ip)} <span class="tag">${n.routes.length} entradas${n.own ? ' · este computador' : ''}</span>${netLine(n)}</th>${o ? cells.map(() => '<td class="sum"></td>').join('') : cells.join('')}</tr>`;
     if (!o) continue;
     n.routes.forEach((r, j) => {
       h += `<tr><th>${rxLabel(n, j)}</th>`;

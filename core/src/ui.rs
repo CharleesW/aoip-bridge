@@ -77,8 +77,14 @@ fn handle(mut conn: TcpStream, shared: &Shared) -> std::io::Result<()> {
     } else if method == "GET" && path == "/api/ping" {
         (200, "text/plain", "ok".to_string())
     } else if method == "GET" && path == "/api/app" {
-        let m = shared.mesa.lock().unwrap().clone();
-        (200, "application/json", format!("{{\"version\":{},\"mesa\":{{\"available\":{},\"wanted\":{},\"running\":{}}}}}", json_str(crate::VERSION), m.available, m.wanted, m.running))
+        let (m, o) = (shared.mesa.lock().unwrap().clone(), shared.monitor.lock().unwrap().clone());
+        let (von, cap) = { let c = shared.config.lock().unwrap(); (c.virtual_on, c.sys_audio) };
+        // Captura do som do computador: na placa virtual do Windows e do Mac.
+        let cap_ok = CAPTURA_EXISTE && shared.status.lock().unwrap().virtual_card;
+        let (aux, problem) = { let st = shared.status.lock().unwrap(); (st.aux_name.clone(), st.aux_problem.clone()) };
+        (200, "application/json", format!(
+            "{{\"version\":{},\"mesa\":{{\"available\":{},\"wanted\":{},\"running\":{}}},\"monitor\":{{\"available\":{},\"wanted\":{},\"running\":{}}},\"virtual\":{{\"on\":{}}},\"captura\":{{\"available\":{},\"on\":{},\"name\":{},\"problem\":{}}}}}",
+            json_str(crate::VERSION), m.available, m.wanted, m.running, o.available, o.wanted, o.running, von, cap_ok, cap, json_str(&aux), json_str(&problem)))
     } else if method == "GET" && path == "/api/diag" {
         (200, "application/json", diag_json(shared))
     } else if method == "GET" && path == "/api/state" {
@@ -98,6 +104,9 @@ fn handle(mut conn: TcpStream, shared: &Shared) -> std::io::Result<()> {
     )?;
     conn.write_all(body.as_bytes())
 }
+
+/// Sistemas em que a placa virtual sabe capturar o som do computador.
+const CAPTURA_EXISTE: bool = cfg!(any(target_os = "windows", target_os = "macos"));
 
 fn action(shared: &Shared, path: &str, query: &str) -> Result<(), String> {
     let q = |key: &str| {
@@ -220,12 +229,45 @@ fn action(shared: &Shared, path: &str, query: &str) -> Result<(), String> {
             }
             return Ok(());
         }
+        "/api/monitor" => {
+            // Monitor: ouvir um fluxo (canais esquerdo e direito) na saida escolhida.
+            let flow = q("flow").unwrap_or_default();
+            let l = q("l").and_then(|v| v.parse().ok()).unwrap_or(0);
+            let r = q("r").and_then(|v| v.parse().ok()).unwrap_or(1);
+            let gain = q("gain").and_then(|v| v.parse().ok()).unwrap_or(1.0);
+            return crate::routing::apply_monitor(shared, &flow, l, r, gain);
+        }
         "/api/app/mesa" => {
             // Liga ou desliga o programa da mesa (o supervisor do AoIP Virtual cuida dele).
             let on = q("on").as_deref() == Some("1");
             shared.mesa.lock().unwrap().wanted = on;
             shared.config.lock().unwrap().mesa_on = on;
             shared.save();
+            return Ok(());
+        }
+        "/api/app/monitor" => {
+            let on = q("on").as_deref() == Some("1");
+            shared.monitor.lock().unwrap().wanted = on;
+            shared.config.lock().unwrap().monitor_on = on;
+            shared.save();
+            return Ok(());
+        }
+        "/api/app/captura" => {
+            // Som do computador para a rede (fluxo a parte). Reinicia a placa virtual.
+            if !CAPTURA_EXISTE {
+                return Err("A captura do som do computador ainda nao existe neste sistema.".into());
+            }
+            shared.config.lock().unwrap().sys_audio = q("on").as_deref() == Some("1");
+            shared.save();
+            shared.restart.store(true, Relaxed);
+            return Ok(());
+        }
+        "/api/app/virtual" => {
+            // Liga ou desliga a rede da placa virtual (a placa continua no sistema).
+            let on = q("on").as_deref() == Some("1");
+            shared.config.lock().unwrap().virtual_on = on;
+            shared.save();
+            shared.restart.store(true, Relaxed);
             return Ok(());
         }
         "/api/update" => {
@@ -287,23 +329,29 @@ fn state_json(shared: &Shared) -> String {
             Some((f, c)) => format!("[{},{c}]", json_str(f)),
             None => "null".into(),
         }).collect();
-        format!("{{\"id\":{},\"name\":{},\"ip\":\"{}\",\"ver\":{},\"own\":{},\"virtual\":{},\"tx\":[{}],\"routes\":[{}]}}",
-            json_str(&i.id), json_str(&i.name), i.ip, json_str(&i.version), n.own, i.virtual_card, tx.join(","), routes.join(","))
+        format!("{{\"id\":{},\"name\":{},\"ip\":\"{}\",\"ver\":{},\"own\":{},\"virtual\":{},\"tx\":[{}],\"routes\":[{}],\"net\":{{\"link\":{},\"wifi\":{},\"kbps\":{},\"faults\":{}}}}}",
+            json_str(&i.id), json_str(&i.name), i.ip, json_str(&i.version), n.own, i.virtual_card, tx.join(","), routes.join(","),
+            i.net.link_mbps, i.net.wifi, i.net.tx_kbps, i.net.faults)
     }).collect();
     let upd = shared.update.lock().unwrap().clone();
     let ifaces: Vec<String> = shared.ifaces.lock().unwrap().iter()
         .map(|i| format!("{{\"id\":{},\"label\":{},\"ip\":\"{}\"}}", json_str(&i.id), json_str(&i.label), i.ip)).collect();
     let slots: Vec<String> = cfg.rx.iter().map(|s| json_str(s)).collect();
+    // Monitor: o que esta sendo ouvido agora (fluxo, canal esquerdo e direito, volume).
+    let mon = match crate::routing::monitor_current(&cfg.rx, &shared.rx.snapshot()) {
+        Some((f, l, r, g)) => format!("{{\"flow\":{},\"l\":{l},\"r\":{r},\"gain\":{g}}}", json_str(&f)),
+        None => "null".into(),
+    };
     let active: Vec<String> = shared.slot_active.lock().unwrap().iter().map(|b| b.to_string()).collect();
     format!(
         "{{\"running\":{},\"error\":{},\"device\":{},\"iface\":{},\"ins\":{},\"outs\":{},\"ntx\":{},\"rate\":{},\"nrx\":{NET_RX},\
          \"ptp\":{},\"gm\":{},\"gmIp\":{},\"gmName\":{},\"gmSelf\":{},\"name\":{},\"autoName\":{},\"ifaceLabel\":{},\"notice\":{},\"ifaces\":[{}],\"virtual\":{},\"auxName\":{},\"nodes\":[{}],\"update\":{{\"state\":{},\"version\":{},\"page\":{},\"message\":{}}},\
-         \"txFill\":{},\"under\":{},\"over\":{},\
+         \"txFill\":{},\"under\":{},\"over\":{},\"cardLost\":{},\"cardBack\":{},\"mode\":{},\"mon\":{},\
          \"cfg\":{{\"device\":{},\"iface\":{},\"name\":{},\"tx\":{},\"latency\":{},\"rate\":{},\"cardCh\":{},\"buffer\":{},\"sysAudio\":{},\"updates\":{}}},\
          \"devices\":[{}],\"flows\":[{}],\"slots\":[{}],\"active\":[{}],\"tx\":{},\"rx\":{},\"lvIn\":{},\"lvRx\":{}}}",
         st.running, json_str(&st.error), json_str(&st.device), json_str(&st.iface), st.ins, st.outs, st.net_tx, st.rate,
         st.ptp, json_str(&st.grandmaster), json_str(&st.gm_ip), json_str(&st.gm_name), st.gm_self,
-        json_str(&st.name), json_str(&st.auto_name), json_str(&st.iface_label), json_str(&st.notice), ifaces.join(","), st.virtual_card, json_str(&st.aux_name), nodes.join(","), json_str(&upd.state), json_str(&upd.version), json_str(&upd.page), json_str(&upd.message), st.tx_fill, st.underruns, st.overruns,
+        json_str(&st.name), json_str(&st.auto_name), json_str(&st.iface_label), json_str(&st.notice), ifaces.join(","), st.virtual_card, json_str(&st.aux_name), nodes.join(","), json_str(&upd.state), json_str(&upd.version), json_str(&upd.page), json_str(&upd.message), st.tx_fill, st.underruns, st.overruns, st.card_lost_at, st.card_back_at, json_str(&st.mode), mon,
         json_str(&cfg.device), json_str(&cfg.iface), json_str(&cfg.name), cfg.tx_channels, cfg.latency_ms, cfg.rate, cfg.card_channels, cfg.buffer, cfg.sys_audio, cfg.check_updates,
         devices.join(","), flows.join(","), slots.join(","), active.join(","),
         points(&shared.tx.snapshot()), points(&shared.rx.snapshot()),

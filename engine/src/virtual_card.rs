@@ -85,7 +85,12 @@ impl VirtualCard {
             (st.ins, st.outs, st.rate) = (ch, ch, rate);
             st.error.clear();
         }
-        let started = resolve_iface(&self.shared, &cfg).and_then(|iface| start_network(&self.shared, &cfg, iface, ch, ch, rate, FLOW_BASE));
+        self.shared.status.lock().unwrap().mode = "virtual".into();
+        let started = if cfg.virtual_on {
+            resolve_iface(&self.shared, &cfg).and_then(|iface| start_network(&self.shared, &cfg, iface, ch, ch, rate, FLOW_BASE))
+        } else {
+            Err("off".into())
+        };
         let mut run = self.run.lock().unwrap();
         match started {
             Ok((network, capture, playback)) => {
@@ -101,8 +106,11 @@ impl VirtualCard {
             Err(e) => {
                 let (capture, playback) = silent();
                 *run = Running { network: None, capture, playback, channels: ch };
-                self.shared.status.lock().unwrap().error =
-                    format!("A rede nao abriu: {e} Escolha a placa de rede em Configuracao e salve de novo.");
+                self.shared.status.lock().unwrap().error = if cfg.virtual_on {
+                    format!("A rede nao abriu: {e} Escolha a placa de rede em Configuracao e salve de novo.")
+                } else {
+                    "Placa virtual desligada: ela continua no Windows, mas sem rede. Ligue de novo no botao ao lado de \"Placa virtual\".".into()
+                };
             }
         }
         drop(run);

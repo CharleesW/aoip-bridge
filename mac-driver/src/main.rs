@@ -77,6 +77,7 @@ fn main() {
     shared.status.lock().unwrap().virtual_card = true; // no Controller, as entradas sao "Entrada 01..."
     aoip_engine::update::spawn(shared.clone(), aoip_engine::update::Program::Virtual);
     aoip_engine::mesa::supervise(shared.clone(), aoip_engine::mesa::find_exe(), aoip_engine::mesa::MESA_PORT);
+    aoip_engine::mesa::supervise_monitor(shared.clone(), aoip_engine::mesa::find_exe());
     refresh_ifaces(&shared);
     shared.status.lock().unwrap().auto_name = aoip_core::state::auto_name(&aoip_engine::net::computer_name(), " Virtual");
     let panel: u16 = std::env::var("AOIP_PANEL_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8788);
@@ -87,44 +88,65 @@ fn main() {
         Ok(listener) => ui::serve(shared.clone(), listener),
         Err(e) => eprintln!("painel indisponivel na porta {panel}: {e}"),
     }
-    shared.status.lock().unwrap().error =
-        "A placa AoIP Bridge esta parada. Abra um programa de audio e escolha a placa \"AoIP Bridge\" para ligar a rede.".into();
-
-    // Parado ate o driver dar sinal de vida (algum programa abriu a placa).
-    let mut buf = vec![0u8; HEADER + 64 * CHANNELS * 4];
-    sock.set_read_timeout(Some(Duration::from_millis(250))).ok();
-    let first = loop {
-        if shared.restart.load(Relaxed) {
-            std::thread::sleep(Duration::from_millis(400));
-            return; // configuracao salva com a placa parada: recomeca com ela
-        }
-        shared.quit.store(false, Relaxed);
-        if let Ok((n, _)) = sock.recv_from(&mut buf) {
-            if let Some(p) = parse(&buf[..n]) {
-                break p;
-            }
-        }
-    };
-
-    shared.status.lock().unwrap().error.clear();
+    // A rede fica no ar desde o inicio, como no Windows (o Controller enxerga esta maquina e
+    // as rotas funcionam). Sem programa de audio a placa nao manda pacotes (pausa sozinha).
     let cfg = shared.config.lock().unwrap().clone();
-    let started = resolve_iface(&shared, &cfg).and_then(|iface| start_network(&shared, &cfg, iface, CHANNELS, CHANNELS, RATE, 64));
+    shared.status.lock().unwrap().mode = "virtual".into();
+    let started = if cfg.virtual_on {
+        resolve_iface(&shared, &cfg).and_then(|iface| start_network(&shared, &cfg, iface, CHANNELS, CHANNELS, RATE, 64))
+    } else {
+        Err("off".into())
+    };
     let mut engine: Option<(Network, Capture, Playback)> = match started {
         Ok(x) => {
+            captura::start(&shared, &x.0);
             let mut st = shared.status.lock().unwrap();
             st.running = true;
             st.device = DRIVER_NAME.into();
             (st.ins, st.outs, st.net_tx, st.rate) = (CHANNELS, CHANNELS, x.0.net_tx, RATE);
+            st.error.clear();
             Some(x)
         }
+        Err(_) if !cfg.virtual_on => {
+            shared.status.lock().unwrap().error = "Placa virtual desligada: ela continua no Mac, mas sem rede. Ligue de novo no botao ao lado de \"Placa virtual\".".into();
+            None
+        }
         Err(e) => {
-            shared.status.lock().unwrap().error = e.to_string();
+            shared.status.lock().unwrap().error = format!("A rede nao abriu: {e} Escolha a placa de rede em Configuracao e salve de novo.");
             None
         }
     };
-
-    sock.set_nonblocking(true).ok();
     realtime_thread_for(Duration::from_millis(1), Duration::from_micros(300));
+    let mut buf = vec![0u8; HEADER + 64 * CHANNELS * 4];
+    loop {
+        // Espera algum programa abrir a placa (o driver da sinal de vida).
+        sock.set_nonblocking(false).ok();
+        sock.set_read_timeout(Some(Duration::from_millis(250))).ok();
+        let first = loop {
+            shared.quit.store(false, Relaxed);
+            if shared.restart.load(Relaxed) {
+                std::thread::sleep(Duration::from_millis(400)); // deixa a resposta HTTP sair
+                return; // configuracao salva: o launchd abre de novo com ela
+            }
+            if let Ok((n, _)) = sock.recv_from(&mut buf) {
+                if let Some(p) = parse(&buf[..n]) {
+                    break p;
+                }
+            }
+            if let Some((n, _, _)) = &engine {
+                refresh_status(&shared, n);
+            }
+        };
+        if !serve_driver(&shared, &sock, &mut buf, first, &mut engine) {
+            return;
+        }
+    }
+}
+
+/// Leva o audio entre o driver e a rede enquanto um programa usa a placa. Devolve false
+/// quando a configuracao mudou (o programa recomeca) e true quando a placa parou.
+fn serve_driver(shared: &Arc<Shared>, sock: &UdpSocket, buf: &mut [u8], first: Packet, engine: &mut Option<(Network, Capture, Playback)>) -> bool {
+    sock.set_nonblocking(true).ok();
     let driver = ("127.0.0.1", DRIVER_PORT);
     let mut ring = vec![0f32; RING * CHANNELS];
     let (mut epoch, mut anchor, mut tpf) = (first.epoch.wrapping_add(1), first.anchor, first.ticks_per_frame); // forca "placa ligou"
@@ -140,7 +162,7 @@ fn main() {
         loop {
             let (p, n) = match pending.take() {
                 Some(p) => (p, pending_len),
-                None => match sock.recv_from(&mut buf) {
+                None => match sock.recv_from(buf) {
                     Ok((n, _)) => match parse(&buf[..n]) {
                         Some(p) => (p, n),
                         None => continue,
@@ -208,18 +230,114 @@ fn main() {
         if last_status.elapsed() > Duration::from_millis(250) {
             last_status = Instant::now();
             ticks += 1;
-            if let Some((n, _, _)) = &engine {
-                refresh_status(&shared, n);
+            if let Some((n, _, _)) = engine.as_ref() {
+                refresh_status(shared, n);
                 if selftest() && ticks % 20 == 0 {
-                    report_stats(&shared, n);
+                    report_stats(shared, n);
                 }
             }
             shared.quit.store(false, Relaxed);
-            if shared.restart.load(Relaxed) || last_packet.elapsed() > Duration::from_secs(3) {
+            if shared.restart.load(Relaxed) {
                 std::thread::sleep(Duration::from_millis(400)); // deixa a resposta HTTP sair
-                return; // a placa parou ou a configuracao mudou: o launchd abre de novo, parado
+                return false; // a configuracao mudou: o launchd abre de novo com ela
+            }
+            if last_packet.elapsed() > Duration::from_secs(3) {
+                return true; // o programa fechou a placa: a rede continua, em pausa
             }
         }
         std::thread::sleep(Duration::from_micros(700));
+    }
+}
+
+/// Captura: o som que o Mac esta tocando vai para a rede num fluxo a parte ("... - Saida de
+/// Audio"), como no Windows. Feita pelo ScreenCaptureKit (captura.m), que pede a permissao
+/// "Gravacao de Tela" do macOS.
+mod captura {
+    use aoip_core::state::Shared;
+    use aoip_engine::{Capture, Network};
+    use std::ffi::c_void;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    type Callback = extern "C" fn(*mut c_void, *const f32, usize, u32, u32);
+    extern "C" {
+        fn aoip_sck_start(cb: Callback, ctx: *mut c_void) -> i32;
+        fn aoip_sck_alive() -> i32;
+        fn aoip_sck_permitted() -> i32;
+        fn aoip_sck_ask();
+    }
+
+    static SINK: Mutex<Option<(Capture, Vec<f32>)>> = Mutex::new(None);
+
+    extern "C" fn feed(_: *mut c_void, data: *const f32, frames: usize, ch: u32, _rate: u32) {
+        if data.is_null() || frames == 0 || ch == 0 {
+            return;
+        }
+        let data = unsafe { std::slice::from_raw_parts(data, frames * ch as usize) };
+        let mut sink = SINK.lock().unwrap_or_else(|p| p.into_inner());
+        let Some((send, stereo)) = sink.as_mut() else { return };
+        if ch == 2 {
+            send(data);
+            return;
+        }
+        stereo.clear();
+        for f in data.chunks_exact(ch as usize) {
+            stereo.extend([f[0], f[if ch > 1 { 1 } else { 0 }]]);
+        }
+        send(stereo);
+    }
+
+    fn problem(shared: &Shared, text: &str) {
+        let mut st = shared.status.lock().unwrap();
+        if st.aux_problem != text {
+            st.aux_problem = text.into();
+        }
+    }
+
+    pub fn start(shared: &Arc<Shared>, network: &Network) {
+        if !shared.config.lock().unwrap().sys_audio {
+            return;
+        }
+        match network.start_aux(2, 48_000) {
+            Ok(send) => *SINK.lock().unwrap() = Some((send, Vec::new())),
+            Err(e) => {
+                problem(shared, &format!("o fluxo da Captura nao abriu na rede: {e}"));
+                return;
+            }
+        }
+        let shared = shared.clone();
+        std::thread::spawn(move || {
+            let had_permission = unsafe { aoip_sck_permitted() } == 1;
+            let mut asked = false;
+            let mut last_try: Option<Instant> = None;
+            loop {
+                if unsafe { aoip_sck_alive() } == 1 {
+                    problem(&shared, "");
+                } else if last_try.map_or(true, |t| t.elapsed() > Duration::from_secs(5)) {
+                    last_try = Some(Instant::now());
+                    match unsafe { aoip_sck_start(feed, std::ptr::null_mut()) } {
+                        0 => problem(&shared, ""),
+                        1 => {
+                            problem(&shared, "falta o macOS permitir. Abra Ajustes do Sistema > Privacidade e Seguranca > Gravacao de Tela e ligue o AoIP (\u{201c}AOIP-Bridge\u{201d} ou \u{201c}aoip-virtual\u{201d}). Depois desligue e ligue a Captura de novo (o macOS usa essa permissao tambem para o som).");
+                            if !asked {
+                                asked = true;
+                                unsafe { aoip_sck_ask() };
+                            }
+                        }
+                        2 => {
+                            problem(&shared, "precisa do macOS 13 (Ventura) ou mais novo.");
+                            return;
+                        }
+                        _ => problem(&shared, "a captura do som do Mac nao abriu; tentando de novo."),
+                    }
+                }
+                // A permissao dada agora so vale para o programa aberto de novo: o launchd reabre.
+                if !had_permission && unsafe { aoip_sck_permitted() } == 1 && unsafe { aoip_sck_alive() } != 1 {
+                    std::thread::sleep(Duration::from_secs(1));
+                    std::process::exit(0);
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
     }
 }

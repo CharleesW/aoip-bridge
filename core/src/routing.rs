@@ -106,6 +106,65 @@ pub fn apply_route(shared: &Shared, out: usize, src: Option<(&str, usize)>) -> R
     Ok(())
 }
 
+/// Monitor: ouvir um fluxo nas saidas do computador. Canal `l` do fluxo na saida 1 e `r` na
+/// saida 2, com o ganho `gain` (1.0 = sem mudar). Saida de um canal so (alto-falante mono):
+/// os dois lados misturados nela. Tudo o que estava sendo recebido antes e solto.
+pub fn monitor_pick(slots: &mut [String], m: &mut Matrix, flow: &str, l: usize, r: usize, gain: f32) -> Result<(), String> {
+    if flow.trim().is_empty() {
+        return Err("Escolha o fluxo para ouvir.".into());
+    }
+    if l >= MAX_FLOW_CHANNELS || r >= MAX_FLOW_CHANNELS {
+        return Err("Canal invalido.".into());
+    }
+    if m.outs() == 0 {
+        return Err("A saida escolhida nao tem canais de saida.".into());
+    }
+    let gain = if gain.is_finite() { gain.clamp(0.0, 4.0) } else { 1.0 };
+    for s in slots.iter_mut() {
+        s.clear();
+    }
+    *m = Matrix::new(m.ins(), m.outs());
+    slots[0] = flow.trim().to_string();
+    if m.outs() >= 2 {
+        m.set(l, 0, gain);
+        m.set(r, 1, gain);
+    } else if l == r {
+        m.set(l, 0, gain);
+    } else {
+        m.set(l, 0, gain * 0.5);
+        m.set(r, 0, gain * 0.5);
+    }
+    Ok(())
+}
+
+/// O que o Monitor esta tocando: (fluxo, canal esquerdo, canal direito, ganho).
+pub fn monitor_current(slots: &[String], m: &Matrix) -> Option<(String, usize, usize, f32)> {
+    if m.outs() == 0 {
+        return None; // placa sem saida (a mesa so com entrada): nada sendo ouvido
+    }
+    let flow = slots.first().filter(|f| !f.is_empty())?.clone();
+    let src = |o: usize| (0..MAX_FLOW_CHANNELS.min(m.ins())).find(|&i| m.get(i, o) != 0.0);
+    let l = src(0)?;
+    let r = if m.outs() >= 2 { src(1).unwrap_or(l) } else { (l + 1..MAX_FLOW_CHANNELS.min(m.ins())).find(|&i| m.get(i, 0) != 0.0).unwrap_or(l) };
+    let mut gain = m.get(l, 0);
+    if m.outs() < 2 && l != r {
+        gain *= 2.0;
+    }
+    Some((flow, l, r, gain))
+}
+
+/// Aplica a escolha do Monitor (configuracao e matriz de recepcao) e grava.
+pub fn apply_monitor(shared: &Shared, flow: &str, l: usize, r: usize, gain: f32) -> Result<(), String> {
+    let mut cfg = shared.config.lock().unwrap();
+    let mut slots = cfg.rx.clone();
+    let spec = shared.rx.edit(|m| monitor_pick(&mut slots, m, flow, l, r, gain).map(|_| m.to_spec()))?;
+    cfg.rx = slots;
+    cfg.rx_map = Some(spec);
+    drop(cfg);
+    shared.save();
+    Ok(())
+}
+
 /// Muda o nome de um canal enviado por esta maquina (a parte depois de "Ch 01") e grava.
 pub fn apply_name(shared: &Shared, index: usize, custom: &str) -> Result<(), String> {
     if index >= crate::state::MAX_CH {
@@ -138,6 +197,49 @@ pub struct NodeInfo {
     pub tx: Vec<String>,
     /// De onde recebe cada entrada (fluxo, canal base 0).
     pub routes: Vec<Option<(String, usize)>>,
+    /// Rede: velocidade da placa de rede (Mb/s, 0 = nao sei), se e Wi-Fi, quanto esta
+    /// enviando agora (kb/s) e quantas falhas no ultimo minuto (perdas, saltos, fila vazia).
+    pub net: NetHealth,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct NetHealth {
+    pub link_mbps: u32,
+    pub wifi: bool,
+    pub tx_kbps: u32,
+    pub faults: u32,
+}
+
+/// Mede o trafego enviado e as falhas a partir dos contadores (que so crescem).
+pub struct NetMeter {
+    samples: std::collections::VecDeque<(Instant, u64, u64)>,
+}
+
+impl NetMeter {
+    pub fn new() -> Self {
+        Self { samples: std::collections::VecDeque::new() }
+    }
+
+    /// `bytes`: total enviado; `faults`: total de falhas. Devolve (kb/s agora, falhas no
+    /// ultimo minuto).
+    pub fn add(&mut self, now: Instant, bytes: u64, faults: u64) -> (u32, u32) {
+        self.samples.push_back((now, bytes, faults));
+        while self.samples.len() > 2 && now.duration_since(self.samples[1].0) >= Duration::from_secs(60) {
+            self.samples.pop_front();
+        }
+        let first = self.samples[0];
+        // trafego: ultimos ~3 s
+        let recent = self.samples.iter().rev().find(|s| now.duration_since(s.0) >= Duration::from_secs(3)).copied().unwrap_or(first);
+        let secs = now.duration_since(recent.0).as_secs_f64();
+        let kbps = if secs > 0.2 { (bytes.saturating_sub(recent.1) as f64 * 8.0 / 1000.0 / secs) as u32 } else { 0 };
+        (kbps, faults.saturating_sub(first.2).min(u32::MAX as u64) as u32)
+    }
+}
+
+impl Default for NetMeter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl NodeInfo {
@@ -148,7 +250,7 @@ impl NodeInfo {
         let m = shared.rx.snapshot();
         let tx = (0..st.net_tx).map(|k| tx_label(k, cfg.tx_names.get(k).map_or("", |s| s.as_str()))).collect();
         let routes = (0..m.outs()).map(|o| route_of(&cfg.rx, &m, o)).collect();
-        Self { id, name: st.name, ip, control, version: crate::VERSION.into(), virtual_card: st.virtual_card, tx, routes }
+        Self { id, name: st.name, ip, control, version: crate::VERSION.into(), virtual_card: st.virtual_card, tx, routes, net: NetHealth::default() }
     }
 
     pub fn encode(&self) -> String {
@@ -157,6 +259,8 @@ impl NodeInfo {
             clean(&self.id, 40), clean(&self.name, 40), self.ip, self.control, clean(&self.version, 16),
             self.virtual_card as u8, self.tx.len(), self.routes.len()
         );
+        let n = &self.net;
+        t += &format!("link={}\nwifi={}\nkbps={}\nfaults={}\n", n.link_mbps, n.wifi as u8, n.tx_kbps, n.faults);
         for (k, label) in self.tx.iter().enumerate() {
             if *label != tx_label(k, "") {
                 t += &format!("n{k}={}\n", clean(label, 40));
@@ -178,6 +282,7 @@ impl NodeInfo {
         let (mut id, mut name, mut ip, mut control, mut version, mut virt, mut ntx, mut nrx) =
             (None, String::new(), None, 0u16, String::new(), false, 0usize, 0usize);
         let (mut names, mut routes) = (Vec::new(), Vec::new());
+        let mut net = NetHealth::default();
         for line in lines {
             let Some((k, v)) = line.split_once('=') else { continue };
             match k {
@@ -189,6 +294,10 @@ impl NodeInfo {
                 "virtual" => virt = v == "1",
                 "tx" => ntx = v.parse::<usize>().unwrap_or(0).min(crate::state::MAX_CH),
                 "rx" => nrx = v.parse::<usize>().unwrap_or(0).min(crate::state::MAX_CH),
+                "link" => net.link_mbps = v.parse().unwrap_or(0),
+                "wifi" => net.wifi = v == "1",
+                "kbps" => net.tx_kbps = v.parse().unwrap_or(0),
+                "faults" => net.faults = v.parse().unwrap_or(0),
                 _ => {
                     if let Some(i) = k.strip_prefix('n').and_then(|i| i.parse::<usize>().ok()) {
                         names.push((i, v.to_string()));
@@ -214,7 +323,7 @@ impl NodeInfo {
                 *slot = Some((flow, ch));
             }
         }
-        Some(Self { id: id?, name, ip: ip?, control, version, virtual_card: virt, tx, routes: r })
+        Some(Self { id: id?, name, ip: ip?, control, version, virtual_card: virt, tx, routes: r, net })
     }
 }
 
@@ -325,23 +434,57 @@ mod tests {
     }
 
     #[test]
+    fn monitor_current_with_no_outputs_is_none() {
+        // A mesa (placa so de entrada) tambem monta o estado: nao pode quebrar.
+        let m = Matrix::new(64, 0);
+        assert_eq!(monitor_current(&["Fluxo : 1".to_string()], &m), None);
+    }
+
+    #[test]
+    fn monitor_picks_one_flow_and_two_channels() {
+        let mut slots = vec![String::new(); RX_SLOTS];
+        slots[3] = "VELHO : 1".into();
+        let mut m = Matrix::new(NET_RX, 2);
+        m.set(30, 1, 1.0);
+        monitor_pick(&mut slots, &mut m, " DESK : 2 ", 4, 5, 0.5).unwrap();
+        assert_eq!(slots[0], "DESK : 2");
+        assert!(slots[1..].iter().all(|s| s.is_empty()), "solta o que recebia antes");
+        assert_eq!((m.get(4, 0), m.get(5, 1), m.get(30, 1)), (0.5, 0.5, 0.0));
+        assert_eq!(monitor_current(&slots, &m), Some(("DESK : 2".into(), 4, 5, 0.5)));
+        // alto-falante de um canal so: mistura os dois lados
+        let mut mono = Matrix::new(NET_RX, 1);
+        monitor_pick(&mut slots, &mut mono, "DESK : 1", 0, 1, 1.0).unwrap();
+        assert_eq!((mono.get(0, 0), mono.get(1, 0)), (0.5, 0.5));
+        assert_eq!(monitor_current(&slots, &mono), Some(("DESK : 1".into(), 0, 1, 1.0)));
+        // erros
+        assert!(monitor_pick(&mut slots, &mut m, "", 0, 1, 1.0).is_err());
+        assert!(monitor_pick(&mut slots, &mut m, "X : 1", 8, 1, 1.0).is_err());
+        assert!(monitor_pick(&mut slots, &mut Matrix::new(NET_RX, 0), "X : 1", 0, 1, 1.0).is_err());
+        assert_eq!(monitor_current(&[String::new()], &m), None);
+    }
+
+    #[test]
     fn announcement_round_trip() {
         let n = NodeInfo {
             id: "192.168.5.49/0".into(), name: "DESK-IGREJA".into(), ip: "192.168.5.49".parse().unwrap(), control: 8791,
             version: "0.6.0".into(), virtual_card: false,
             tx: vec!["Ch 01 Bumbo".into(), "Ch 02".into(), "Ch 03 Caixa".into()],
             routes: vec![None, Some(("NOTE Virtual : 1".into(), 1)), None],
+            net: NetHealth { link_mbps: 100, wifi: false, tx_kbps: 37_300, faults: 3 },
         };
         let text = n.encode();
         assert!(!text.contains("n1="), "nome padrao nao vai no anuncio");
         assert_eq!(NodeInfo::parse(&text), Some(n));
         assert_eq!(NodeInfo::parse("lixo"), None);
         assert_eq!(NodeInfo::parse("AOIPNODE1\nname=x\n"), None, "sem id e ip nao vale");
+        // anuncio de versao antiga (sem os dados de rede): fica "nao sei"
+        let old = NodeInfo::parse("AOIPNODE1\nid=a\nip=10.0.0.2\n").unwrap();
+        assert_eq!(old.net, NetHealth::default());
     }
 
     #[test]
     fn node_list_expires_and_orders() {
-        let mk = |id: &str, name: &str| NodeInfo { id: id.into(), name: name.into(), ip: Ipv4Addr::LOCALHOST, control: 1, version: String::new(), virtual_card: false, tx: vec![], routes: vec![] };
+        let mk = |id: &str, name: &str| NodeInfo { id: id.into(), name: name.into(), ip: Ipv4Addr::LOCALHOST, control: 1, version: String::new(), virtual_card: false, tx: vec![], routes: vec![], net: NetHealth::default() };
         let t0 = Instant::now();
         let mut list = Vec::new();
         note_node(&mut list, mk("b", "Mix"), false, t0);
@@ -350,6 +493,23 @@ mod tests {
         assert_eq!(list.iter().map(|n| n.info.name.as_str()).collect::<Vec<_>>(), ["Desk", "Gravacao", "Mix"]);
         note_node(&mut list, mk("me", "Desk"), true, t0 + NODE_TIMEOUT + Duration::from_secs(1));
         assert_eq!(list.len(), 1, "quem parou de anunciar some");
+    }
+
+    #[test]
+    fn net_meter_traffic_and_faults_per_minute() {
+        let t0 = Instant::now();
+        let mut m = NetMeter::new();
+        assert_eq!(m.add(t0, 0, 0), (0, 0));
+        // 4,66 MB/s = 37,3 Mb/s (32 canais), uma falha aos 10 s
+        let mut out = (0, 0);
+        for s in 1..=70u64 {
+            out = m.add(t0 + Duration::from_secs(s), s * 4_662_500, if s >= 10 { 1 } else { 0 } + if s >= 65 { 2 } else { 0 });
+            if s == 30 {
+                assert_eq!(out, (37_300, 1));
+            }
+        }
+        assert_eq!(out.0, 37_300);
+        assert_eq!(out.1, 2, "a falha dos 10 s ja passou de um minuto; ficam as 2 dos 65 s");
     }
 
     #[test]

@@ -61,6 +61,7 @@ fn start_core() -> Option<Arc<VirtualCard>> {
         shared.save();
     }
     mesa::supervise(shared.clone(), mesa::find_exe(), mesa::MESA_PORT);
+    mesa::supervise_monitor(shared.clone(), mesa::find_exe());
     ui::serve(shared, panel);
     match TcpListener::bind(("127.0.0.1", local::PORT)) {
         Ok(l) => local::serve(card.clone(), l),
@@ -317,6 +318,7 @@ mod win {
             ID_UPDATE => c.shared.update_install.store(true, Relaxed),
             ID_QUIT => {
                 mesa::stop(mesa::MESA_PORT); // um programa so: sair fecha tudo
+                mesa::stop(mesa::MONITOR_PORT);
                 quit(hwnd)
             }
             _ => {}

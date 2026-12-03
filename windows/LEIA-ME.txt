@@ -1,4 +1,4 @@
-AoIP Bridge para Windows (versao de teste 0.7.1)
+AoIP Bridge para Windows (versao de teste 0.7.8)
 ===============================================
 
 ATENCAO: versao de teste. Testada num notebook Windows com o REAPER; ainda nao com a Ui24R
@@ -6,7 +6,12 @@ nem num culto inteiro. Salve seus projetos antes e nao use em evento antes de te
 
 O QUE VEM NO PACOTE
 - Um programa so, "AoIP Bridge", numa janela propria (usa o Edge do Windows, sem barra de
-  navegador): Rede (Controller) | Mesa | Placa virtual | Diagnostico.
+  navegador): Rede (Controller) e os modos deste computador, cada um com sua chave:
+    - Mesa (USB <-> Rede): placa de verdade pelo ASIO, ex.: Ui24R
+    - Placa virtual (Rede <-> Programas): o driver AoIP Bridge ASIO do REAPER
+    - Monitor (Rede -> Computador): ouvir qualquer canal da rede nas caixas ou fone do
+      Windows. A primeira opcao, "Saida padrao do sistema", segue a saida do Windows.
+    - Captura (Computador -> Rede): o que o Windows toca vai para a rede
   Inicia com o Windows e fica com um icone perto do relogio (duplo clique abre a janela).
   Fechar a janela NAO para o audio.
 - Placa virtual SEMPRE LIGADA. Sem nenhum programa de audio usando a placa, ela nao manda
@@ -56,7 +61,7 @@ COMO USAR NO REAPER
 LIMITES DESTA VERSAO (importante)
 - O AoIP NAO aparece na lista de saidas de som do Windows (caixas/fones): isso exige um
   driver de sistema assinado pela Microsoft. Para mandar o som do Windows para a rede,
-  use "Capturar som do Windows" no icone.
+  ligue a chave "Captura" na janela (ou "Capturar som do Windows" no icone).
 - No Dante Controller o AoIP Bridge aparece so como TRANSMISSOR de fluxos AES67 (regra do
   Dante Controller). As ligacoes entre os nossos programas sao feitas no painel.
 - So aparelhos Dante com "AES67 Mode" ligado conseguem ouvir os fluxos do AoIP Bridge.

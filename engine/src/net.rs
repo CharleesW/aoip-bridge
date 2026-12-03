@@ -176,6 +176,88 @@ fn raw_interfaces() -> Vec<NetIface> {
     Vec::new()
 }
 
+/// Velocidade da placa de rede que tem o IP `ip` (Mb/s; 0 = nao sei) e se e Wi-Fi. Lido de
+/// novo no maximo a cada 30 s (o Wi-Fi muda de velocidade; o cabo pode ser trocado).
+pub fn link_info(ip: Ipv4Addr) -> (u32, bool) {
+    static CACHE: Mutex<Option<(Instant, Ipv4Addr, (u32, bool))>> = Mutex::new(None);
+    if let Some((t, i, v)) = *CACHE.lock().unwrap() {
+        if i == ip && t.elapsed() < Duration::from_secs(30) {
+            return v;
+        }
+    }
+    let v = read_link(ip);
+    *CACHE.lock().unwrap() = Some((Instant::now(), ip, v));
+    v
+}
+
+#[cfg(target_os = "macos")]
+fn read_link(ip: Ipv4Addr) -> (u32, bool) {
+    let Some(id) = raw_interfaces().into_iter().find(|i| i.ip == ip).map(|i| i.id) else { return (0, false) };
+    let wifi = port_names().get(&id).is_some_and(|p| p.contains("Wi-Fi") || p.contains("AirPort"));
+    let run = |cmd: &str, args: &[&str]| std::process::Command::new(cmd).args(args).output().ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    if wifi {
+        // Taxa do Wi-Fi agora (o utilitario "airport" existe ate o macOS 14).
+        let airport = "/System/Library/PrivateFrameworks/Apple80211.framework/Versions/Current/Resources/airport";
+        let text = run(airport, &["-I"]);
+        let rate = text.lines().find_map(|l| l.trim().strip_prefix("lastTxRate:")).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+        return (rate, true);
+    }
+    // Cabo: "media: autoselect (1000baseT <full-duplex>)"
+    let text = run("/sbin/ifconfig", &[&id]);
+    (aoip_core::state::parse_media_speed(&text), false)
+}
+
+#[cfg(windows)]
+fn read_link(ip: Ipv4Addr) -> (u32, bool) {
+    use windows_sys::Win32::NetworkManagement::IpHelper::*;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+    const IF_TYPE_IEEE80211: u32 = 71;
+    let mut size: u32 = 32 * 1024;
+    for _ in 0..4 {
+        let mut buf = vec![0u64; size as usize / 8 + 1];
+        let first = buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH;
+        let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+        // SAFETY: como em raw_interfaces.
+        let r = unsafe { GetAdaptersAddresses(AF_INET as u32, flags, std::ptr::null(), first, &mut size) };
+        if r == 111 {
+            continue;
+        }
+        if r != 0 {
+            return (0, false);
+        }
+        let mut p = first;
+        while !p.is_null() {
+            // SAFETY: elementos da lista preenchida acima.
+            unsafe {
+                let a = &*p;
+                p = a.Next;
+                let mut u = a.FirstUnicastAddress;
+                while !u.is_null() {
+                    let ua = &*u;
+                    u = ua.Next;
+                    let sa = ua.Address.lpSockaddr;
+                    if sa.is_null() || (*sa).sa_family != AF_INET {
+                        continue;
+                    }
+                    let sin = &*(sa as *const SOCKADDR_IN);
+                    if Ipv4Addr::from(u32::from_be(sin.sin_addr.S_un.S_addr)) == ip {
+                        let bps = a.TransmitLinkSpeed;
+                        let mbps = if bps == u64::MAX { 0 } else { (bps / 1_000_000).min(u32::MAX as u64) as u32 };
+                        return (mbps, a.IfType == IF_TYPE_IEEE80211);
+                    }
+                }
+            }
+        }
+        return (0, false);
+    }
+    (0, false)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn read_link(_ip: Ipv4Addr) -> (u32, bool) {
+    (0, false)
+}
+
 /// Nome deste computador na rede ("PC-IGREJA", "MacBook-Pro-de-Fulano").
 pub fn computer_name() -> String {
     #[cfg(windows)]

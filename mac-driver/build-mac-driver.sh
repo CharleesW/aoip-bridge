@@ -43,9 +43,12 @@ clang -O2 -Wall -fobjc-arc -mmacosx-version-min=10.15 -o "$APP/Contents/MacOS/ao
 cp mac-driver/app/icone.icns "$APP/Contents/Resources/"
 cp target/release/aoip-virtual "$APP/Contents/MacOS/"
 cp target/release/aoip-bridge "$MESA/Contents/MacOS/"
-codesign --force --sign - "$MESA"
-codesign --force --sign - "$APP/Contents/MacOS/aoip-virtual"
-codesign --force --sign - "$APP"
+# Assinatura ad hoc com requisito pelo identificador (e nao pela "impressao" do arquivo): assim
+# as permissoes do macOS (microfone da Mesa, Gravacao de Tela da Captura) continuam valendo
+# depois de uma atualizacao.
+codesign --force --sign - -i org.aoipbridge.mesa -r='designated => identifier "org.aoipbridge.mesa"' "$MESA"
+codesign --force --sign - -i org.aoipbridge.virtual -r='designated => identifier "org.aoipbridge.virtual"' "$APP/Contents/MacOS/aoip-virtual"
+codesign --force --sign - -i org.aoipbridge.app -r='designated => identifier "org.aoipbridge.app"' "$APP"
 cp mac/Instalar.command mac/Desinstalar.command mac/LEIA-ME.txt dist/AoIP-Bridge-Mac/
 (cd dist && rm -f "AoIP-Bridge-Mac-$VERSION-teste.zip" && zip -q -r -y "AoIP-Bridge-Mac-$VERSION-teste.zip" AoIP-Bridge-Mac)
 echo "pronto: dist/AoIP-Bridge-Mac-$VERSION-teste.zip"

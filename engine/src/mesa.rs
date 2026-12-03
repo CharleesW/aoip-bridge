@@ -11,6 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const MESA_PORT: u16 = 8787;
+/// O Monitor (o programa da mesa aberto com --monitor: ouve a rede numa saida do PC).
+pub const MONITOR_PORT: u16 = 8789;
 /// Painel da placa virtual: e ele que serve a tela unica (`/app`).
 pub const APP_PORT: u16 = 8788;
 
@@ -42,7 +44,7 @@ pub fn find_exe() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
-fn start(exe: &PathBuf, port: u16) -> Option<Child> {
+fn start(exe: &PathBuf, port: u16, monitor: bool) -> Option<Child> {
     let mut c = Command::new(exe);
     #[cfg(target_os = "macos")]
     if exe.extension().is_some_and(|e| e == "app") {
@@ -50,6 +52,9 @@ fn start(exe: &PathBuf, port: u16) -> Option<Child> {
         c.args(["-g", "-n"]).arg(exe).arg("--args");
     }
     c.args(["--no-browser", "--port", &port.to_string()]);
+    if monitor {
+        c.arg("--monitor");
+    }
     #[cfg(unix)]
     {
         // Grupo proprio: o launchd encerra o grupo do auxiliar quando ele reinicia, e a mesa
@@ -67,10 +72,24 @@ fn start(exe: &PathBuf, port: u16) -> Option<Child> {
 
 /// Liga o acompanhamento. `exe`: o programa da mesa (None = nao instalado).
 pub fn supervise(shared: Arc<Shared>, exe: Option<PathBuf>, port: u16) {
+    supervise_child(shared, exe, port, false);
+}
+
+/// Mesmo acompanhamento para o Monitor.
+pub fn supervise_monitor(shared: Arc<Shared>, exe: Option<PathBuf>) {
+    supervise_child(shared, exe, MONITOR_PORT, true);
+}
+
+fn state(shared: &Shared, monitor: bool) -> &std::sync::Mutex<aoip_core::state::Mesa> {
+    if monitor { &shared.monitor } else { &shared.mesa }
+}
+
+fn supervise_child(shared: Arc<Shared>, exe: Option<PathBuf>, port: u16, monitor: bool) {
     {
-        let mut m = shared.mesa.lock().unwrap();
+        let mut m = state(&shared, monitor).lock().unwrap();
         m.available = exe.is_some();
-        m.wanted = shared.config.lock().unwrap().mesa_on;
+        let c = shared.config.lock().unwrap();
+        m.wanted = if monitor { c.monitor_on } else { c.mesa_on };
     }
     std::thread::spawn(move || {
         let mut child: Option<Child> = None;
@@ -78,9 +97,9 @@ pub fn supervise(shared: Arc<Shared>, exe: Option<PathBuf>, port: u16) {
         let mut delay = 2u64;
         let mut up_since: Option<Instant> = None;
         let mut close_until: Option<Instant> = None;
-        let mut was_wanted = shared.mesa.lock().unwrap().wanted;
+        let mut was_wanted = state(&shared, monitor).lock().unwrap().wanted;
         loop {
-            let wanted = shared.mesa.lock().unwrap().wanted;
+            let wanted = state(&shared, monitor).lock().unwrap().wanted;
             // So fecha quando o usuario DESLIGA por aqui. Uma mesa aberta a mao, ou por outra
             // versao, nunca e fechada sozinha.
             if was_wanted && !wanted {
@@ -104,14 +123,14 @@ pub fn supervise(shared: Arc<Shared>, exe: Option<PathBuf>, port: u16) {
             }
             if wanted && !up && child.is_none() && Instant::now() >= not_before {
                 if let Some(exe) = &exe {
-                    child = start(exe, port);
+                    child = start(exe, port, monitor);
                     not_before = Instant::now() + Duration::from_secs(8); // tempo de abrir
                 }
             }
             if up && close_until.is_some_and(|t| Instant::now() < t) {
                 stop(port);
             }
-            shared.mesa.lock().unwrap().running = up;
+            state(&shared, monitor).lock().unwrap().running = up;
             std::thread::sleep(Duration::from_secs(2));
         }
     });

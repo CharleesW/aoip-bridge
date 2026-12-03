@@ -8,6 +8,8 @@ use std::sync::Mutex;
 pub const RX_SLOTS: usize = 8;
 pub const NET_RX: usize = RX_SLOTS * crate::MAX_FLOW_CHANNELS;
 pub const MAX_CH: usize = 64;
+/// No Monitor: tocar na saida que o sistema estiver usando (e seguir quando ela mudar).
+pub const SYSTEM_OUTPUT: &str = "Saída padrão do sistema";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
@@ -38,6 +40,10 @@ pub struct Config {
     pub check_updates: bool,
     /// Ligar a mesa (programa da placa de verdade) junto com este.
     pub mesa_on: bool,
+    /// Ligar o Monitor (ouvir a rede numa saida deste computador) junto com este.
+    pub monitor_on: bool,
+    /// Placa virtual ligada na rede (desligada: a placa continua no sistema, sem rede).
+    pub virtual_on: bool,
 }
 
 /// Opcoes da placa virtual.
@@ -49,7 +55,7 @@ impl Default for Config {
         Self {
             device: String::new(), iface: String::new(), name: String::new(), tx_channels: 0,
             latency_ms: 4, rate: 0, rx: vec![String::new(); RX_SLOTS], tx_map: None, rx_map: None,
-            card_channels: 32, buffer: 128, sys_audio: false, tx_names: Vec::new(), check_updates: true, mesa_on: false,
+            card_channels: 32, buffer: 128, sys_audio: false, tx_names: Vec::new(), check_updates: true, mesa_on: false, monitor_on: false, virtual_on: true,
         }
     }
 }
@@ -75,6 +81,8 @@ impl Config {
                 "sys_audio" => c.sys_audio = v == "1" || v == "true",
                 "check_updates" => c.check_updates = v != "0",
                 "mesa_on" => c.mesa_on = v == "1",
+                "monitor_on" => c.monitor_on = v == "1",
+                "virtual_on" => c.virtual_on = v != "0",
                 k => {
                     if let Some(Ok(i)) = k.strip_prefix("txname").map(str::parse::<usize>) {
                         if i < MAX_CH {
@@ -106,7 +114,7 @@ impl Config {
             "device={}\niface={}\nname={}\ntx_channels={}\nlatency_ms={}\nrate={}\n",
             line(&self.device), line(&self.iface), line(&self.name), self.tx_channels, self.latency_ms, self.rate
         );
-        t += &format!("card_channels={}\nbuffer={}\nsys_audio={}\ncheck_updates={}\nmesa_on={}\n", self.card_channels, self.buffer, self.sys_audio as u8, self.check_updates as u8, self.mesa_on as u8);
+        t += &format!("card_channels={}\nbuffer={}\nsys_audio={}\ncheck_updates={}\nmesa_on={}\nmonitor_on={}\nvirtual_on={}\n", self.card_channels, self.buffer, self.sys_audio as u8, self.check_updates as u8, self.mesa_on as u8, self.monitor_on as u8, self.virtual_on as u8);
         for (i, n) in self.tx_names.iter().enumerate().filter(|(_, n)| !n.trim().is_empty()) {
             t += &format!("txname{i}={}\n", line(n));
         }
@@ -154,6 +162,17 @@ pub struct NetIface {
     /// Como aparece no painel ("Wi-Fi (en0)").
     pub label: String,
     pub ip: std::net::Ipv4Addr,
+}
+
+/// Velocidade do cabo de rede no texto do `ifconfig` do Mac ("(1000baseT <full-duplex>)"
+/// -> 1000; "(10GbaseT" -> 10000). 0 = nao sei.
+pub fn parse_media_speed(ifconfig: &str) -> u32 {
+    let Some(line) = ifconfig.lines().find(|l| l.trim_start().starts_with("media:")) else { return 0 };
+    let Some(inner) = line.split('(').nth(1) else { return 0 };
+    let digits: String = inner.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let n: u32 = digits.parse().unwrap_or(0);
+    let rest = &inner[digits.len()..];
+    if rest.starts_with("Gbase") || rest.starts_with("G") { n * 1000 } else if rest.starts_with("base") { n } else { 0 }
 }
 
 /// Decide a placa de rede a partir do que foi salvo. Devolve o IP a usar (None = escolher
@@ -233,9 +252,16 @@ pub struct Status {
     pub virtual_card: bool,
     /// Nome do fluxo a parte com o som do computador.
     pub aux_name: String,
+    /// Por que a captura do som do computador nao esta funcionando ("" = funcionando ou desligada).
+    pub aux_problem: String,
     pub tx_fill: usize,
     pub underruns: u64,
     pub overruns: u64,
+    /// Hora (segundos desde 1970) em que a placa caiu e em que voltou (0 = nunca).
+    pub card_lost_at: u64,
+    pub card_back_at: u64,
+    /// Modo deste programa: "mesa" (placa USB -> rede), "virtual" ou "monitor".
+    pub mode: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -260,6 +286,8 @@ pub struct Mesa {
 
 pub struct Shared {
     pub mesa: Mutex<Mesa>,
+    /// O programa do Monitor (o mesmo da mesa, aberto com --monitor), quando este o liga.
+    pub monitor: Mutex<Mesa>,
     pub config: Mutex<Config>,
     pub config_path: PathBuf,
     pub tx: MatrixCell,
@@ -294,7 +322,7 @@ impl Shared {
         let peaks = || (0..MAX_CH).map(|_| AtomicU32::new(0)).collect();
         Self {
             config: Mutex::new(config), config_path, tx: MatrixCell::new(), rx: MatrixCell::new(),
-            mesa: Mutex::new(Mesa::default()), devices: Mutex::new(vec![]), ifaces: Mutex::new(vec![]), nodes: Mutex::new(vec![]), tx_diag: Default::default(),
+            mesa: Mutex::new(Mesa::default()), monitor: Mutex::new(Mesa::default()), devices: Mutex::new(vec![]), ifaces: Mutex::new(vec![]), nodes: Mutex::new(vec![]), tx_diag: Default::default(),
             rx_diag: (0..RX_SLOTS).map(|_| Default::default()).collect(), remembered: Mutex::new(vec![]), update: Mutex::new(Default::default()),
             update_check: AtomicBool::new(false), update_install: AtomicBool::new(false), status: Mutex::new(Status::default()), flows: Mutex::new(vec![]),
             slot_active: Mutex::new(vec![false; RX_SLOTS]), in_peak: peaks(), rx_peak: peaks(),
@@ -339,6 +367,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cable_speed_from_ifconfig() {
+        assert_eq!(parse_media_speed("en5: flags=8863\n\tmedia: autoselect (1000baseT <full-duplex>)\n\tstatus: active"), 1000);
+        assert_eq!(parse_media_speed("\tmedia: autoselect (100baseTX <full-duplex,flow-control>)"), 100);
+        assert_eq!(parse_media_speed("\tmedia: autoselect (10GbaseT <full-duplex>)"), 10_000);
+        assert_eq!(parse_media_speed("\tmedia: autoselect"), 0, "sem cabo / Wi-Fi");
+        assert_eq!(parse_media_speed(""), 0);
+    }
+
+    #[test]
     fn config_roundtrip() {
         let mut c = Config::default();
         c.device = "Soundcraft Ui24R".into();
@@ -351,7 +388,10 @@ mod tests {
         c.sys_audio = true;
         c.tx_names = vec!["Bumbo".into(), String::new(), "Caixa".into()];
         c.mesa_on = true;
+        c.monitor_on = true;
+        c.virtual_on = false;
         assert_eq!(Config::parse(&c.to_text()), c);
+        assert!(Config::parse("").virtual_on, "placa virtual ligada por padrao");
         assert_eq!(Config::parse("card_channels=7\nbuffer=100\n").card_channels, 32, "valor fora das opcoes volta ao padrao");
         assert_eq!(Config::parse("lixo\nlatency_ms=999\nrx9=x\n").latency_ms, 100);
     }

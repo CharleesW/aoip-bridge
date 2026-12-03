@@ -21,7 +21,7 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 /* Visual Live Audio Tools: grafite, lista de secoes num cartao, item escolhido em relevo com barra na cor do produto */
-body{display:grid;grid-template-columns:214px 1fr;background:var(--bg);color:var(--text);font:13.5px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{display:grid;grid-template-columns:236px 1fr;background:var(--bg);color:var(--text);font:13.5px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 nav{display:flex;flex-direction:column;padding:0 10px 12px;border-right:1px solid var(--border);background:var(--bg)}
 .brand{display:flex;align-items:center;gap:10px;height:46px;margin:0 -10px 10px;padding:0 14px;border-bottom:1px solid var(--border)}
 .brand svg{width:22px;height:22px;flex:none}
@@ -41,10 +41,21 @@ iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(
 .off-msg p{margin:0;max-width:46ch;color:var(--text-2)}
 .off-msg button{padding:9px 18px;border:0;border-radius:6px;background:var(--action);color:var(--on-action);font:600 13.5px/1 inherit;cursor:pointer;box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.25)}
 [hidden]{display:none!important}
-.foot button{margin-top:6px;padding:7px 10px;border:0;border-radius:6px;background:var(--field);color:var(--text);font:600 12.5px/1.2 inherit;cursor:pointer;box-shadow:var(--shadow),var(--hi);text-align:center;justify-content:center}
-.foot button:hover{background:var(--hover)}
-.foot button.sure{background:var(--err);color:#0D0F12}
+.mode{position:relative;display:flex;align-items:center}
+.mode>button[data-v]{padding-right:44px}
+.mode b{display:block;font-weight:inherit}.mode small{display:block;color:var(--text-3);font-size:11px;font-weight:500;line-height:1.25;white-space:nowrap}
+/* chave: regras proprias (as do "nav button" acima nao valem aqui) */
+nav .mode .sw{position:absolute;right:10px;top:50%;display:block;width:28px;min-width:0;height:16px;min-height:0;margin-top:-8px;padding:0;border:0;border-radius:8px;background:var(--hover);cursor:pointer;box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+nav .mode .sw::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--text-2);transition:left .15s}
+nav .mode .sw[aria-checked="true"]{background:var(--action)}nav .mode .sw[aria-checked="true"]::after{left:14px;background:#F4F6F8}
+nav .mode .sw:hover{filter:brightness(1.12)}
+nav .mode .sw:disabled{opacity:.4;cursor:not-allowed}
+.ask{margin:6px 0 0;padding:9px 10px;border-radius:8px;background:var(--surface);box-shadow:var(--hi);font-size:12.5px;color:var(--text)}
+.ask div{display:flex;gap:6px;margin-top:8px}
+.ask button{flex:1;padding:7px 8px;border:0;border-radius:6px;background:var(--field);color:var(--text);font:600 12.5px/1.2 inherit;cursor:pointer;box-shadow:var(--shadow),var(--hi)}
+.ask button.sure{background:var(--err);color:#0D0F12}
 .foot{margin-top:auto;padding:8px 4px 0;color:var(--text-3);font-size:11px}
+.off-msg h2{margin:0;font-size:17px}
 </style>
 </head>
 <body>
@@ -52,29 +63,45 @@ iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(
   <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#171B21"/><g transform="translate(3.6 3.6) scale(.7)"><path d="M4 18H8C12.5 18 11.5 6 16 6H20" fill="none" stroke="#E8ECF0" stroke-width="2.2" stroke-linecap="round"/><circle cx="4" cy="18" r="2.6" fill="#E8ECF0"/><circle cx="20" cy="6" r="2.6" fill="#E8ECF0"/><circle cx="12" cy="12" r="3" fill="#26A88B" stroke="#171B21" stroke-width="1.2"/></g></svg><span><b>AOIP-Bridge</b><small title="AOIP-Bridge {{VERSAO}} para {{SISTEMA}}">LIVE AUDIO TOOLS · v{{VERSAO}}</small></span></div>
   <div class="list">
   <button data-v="rede">Rede (Controller)</button>
-  <button data-v="mesa"><span class="dot" id="dMesa"></span>Mesa</button>
-  <button data-v="virtual"><span class="dot" id="dVirtual"></span>Placa virtual</button>
   </div>
+  <div class="sep">Modos deste computador</div>
+  <div class="list">
+  <div class="mode" title="Manda os canais da mesa (USB) para a rede e traz da rede de volta para a mesa."><button data-v="mesa"><span class="dot" id="dMesa"></span><span><b>Mesa</b><small>USB ⇄ Rede</small></span></button><button class="sw" data-sw="mesa" role="switch" aria-checked="false" aria-label="Ligar ou desligar a Mesa"></button></div>
+  <div class="mode" title="Uma placa de som no computador (REAPER, OBS…) ligada à rede."><button data-v="virtual"><span class="dot" id="dVirtual"></span><span><b>Placa virtual</b><small>Rede ⇄ Programas</small></span></button><button class="sw" data-sw="virtual" role="switch" aria-checked="false" aria-label="Ligar ou desligar a Placa virtual"></button></div>
+  <div class="mode" title="Escolha um canal da rede e ouça numa saída deste computador."><button data-v="monitor"><span class="dot" id="dMonitor"></span><span><b>Monitor</b><small>Rede → Computador</small></span></button><button class="sw" data-sw="monitor" role="switch" aria-checked="false" aria-label="Ligar ou desligar o Monitor"></button></div>
+  <div class="mode" title="Manda o som que o computador toca (YouTube, vídeos, slides) para a rede."><button data-v="captura"><span class="dot" id="dCaptura"></span><span><b>Captura</b><small>Computador → Rede</small></span></button><button class="sw" data-sw="captura" role="switch" aria-checked="false" aria-label="Ligar ou desligar a Captura"></button></div>
+  </div>
+  <div class="ask" id="ask" hidden><span id="askText"></span><div><button id="askYes" class="sure">Desligar</button><button id="askNo">Cancelar</button></div></div>
   <div class="sep">Diagnóstico</div>
   <div class="list">
   <button data-v="diagMesa">Da mesa</button>
   <button data-v="diagVirtual">Da placa virtual</button>
+  <button data-v="diagMonitor">Do monitor</button>
   </div>
-  <div class="foot" id="foot"><span id="footText"></span><button id="mesaOff" hidden>Desligar a mesa</button></div>
+  <div class="foot" id="foot"><span id="footText"></span></div>
 </nav>
 <main>
   <iframe id="view" title="AOIP-Bridge" hidden></iframe>
-  <div class="off-msg" id="offMsg" hidden><p id="offText"></p><button id="offBtn" hidden></button></div>
+  <div class="off-msg" id="offMsg" hidden><h2 id="offTitle"></h2><p id="offText"></p><button id="offBtn" hidden></button></div>
 </main>
 <script>
 const Q = new URLSearchParams(location.search);
-const PORT = {mesa: +(Q.get('mesa') || 8787), virtual: +(Q.get('virtual') || 8788)};
+const PORT = {mesa: +(Q.get('mesa') || 8787), virtual: +(Q.get('virtual') || 8788), monitor: +(Q.get('monitor') || 8789)};
 const $ = id => document.getElementById(id);
 const url = (who, tab) => `http://127.0.0.1:${PORT[who]}/?embed=1&tab=${tab}`;
-const up = {mesa: false, virtual: false};
+const up = {mesa: false, virtual: false, monitor: false};
 let view = (() => { try { return localStorage.getItem('aoip-view') || 'rede'; } catch (e) { return 'rede'; } })(), app = null, shown = '';
-const TARGET = {rede: null, mesa: ['mesa', 'local'], virtual: ['virtual', 'local'], diagMesa: ['mesa', 'diag'], diagVirtual: ['virtual', 'diag']};
-const NOME = {mesa: 'A mesa (placa de áudio de verdade)', virtual: 'A placa virtual'};
+const TARGET = {rede: null, mesa: ['mesa', 'local'], virtual: ['virtual', 'local'], monitor: ['monitor', 'local'],
+  diagMesa: ['mesa', 'diag'], diagVirtual: ['virtual', 'diag'], diagMonitor: ['monitor', 'diag']};
+// O que cada modo faz, em palavras simples (aparece quando o modo esta desligado).
+const MODO = {
+  mesa: ['Mesa · USB ⇄ Rede', 'Use no computador ligado à mesa pelo cabo USB. Ele manda os canais da mesa para a rede (para os outros computadores ouvirem e gravarem) e traz canais da rede de volta para a mesa.'],
+  virtual: ['Placa virtual · Rede ⇄ Programas', 'Cria uma placa de som neste computador (aparece no REAPER, OBS, Zoom…). O que chega da rede entra nos programas, e o que os programas tocam vai para a rede.'],
+  captura: ['Captura · Computador → Rede', 'Manda para a rede o som que este computador toca (YouTube, vídeos, slides, chamadas), num fluxo à parte. Na mesa ou em outro computador, é só ligar esse fluxo num canal.'],
+  monitor: ['Monitor · Rede → Computador', 'Escolha qualquer canal de qualquer máquina da rede e ouça numa saída deste computador: fone, caixa ou a placa que quiser. Não manda nada para a rede.'],
+};
+// Chave ligada = o usuario quer o modo ligado (fica salvo e volta ao abrir o computador).
+const isOn = who => who === 'captura' ? !!(app && app.captura && app.captura.on) : !app ? up[who] : who === 'virtual' ? !!(app.virtual && app.virtual.on) : !!(app[who] && app[who].wanted);
 
 async function alive(who) {
   try { await fetch(`http://127.0.0.1:${PORT[who]}/api/ping`, {mode: 'no-cors', cache: 'no-store'}); return true; } catch (e) { return false; }
@@ -84,47 +111,93 @@ async function call(path, params) {
 }
 function target() {
   if (view !== 'rede') return TARGET[view];
-  // Rede: o Controller funciona em qualquer um dos dois; usa o que estiver ligado.
-  return up.virtual ? ['virtual', 'ctl'] : ['mesa', 'ctl'];
+  // Rede: o Controller funciona na mesa ou na placa virtual; usa a que estiver com a rede ligada.
+  if (up.virtual && isOn('virtual')) return ['virtual', 'ctl'];
+  if (up.mesa) return ['mesa', 'ctl'];
+  return ['virtual', 'ctl'];
 }
 function paint() {
   for (const b of document.querySelectorAll('nav button[data-v]')) {
     if (b.dataset.v === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
-  $('dMesa').className = 'dot ' + (up.mesa ? 'on' : app && app.mesa && app.mesa.wanted ? 'off' : ''); $('dVirtual').className = 'dot ' + (up.virtual ? 'on' : 'off');
+  // Captura: e uma chave da placa virtual (fluxo a parte com o som do computador).
+  {
+    const c = app && app.captura, on = isOn('captura'), sw = document.querySelector('[data-sw="captura"]');
+    $('dCaptura').className = 'dot ' + (on && up.virtual && app.virtual.on && !c.problem ? 'on' : on ? 'off' : '');
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.disabled = !c || !c.available || !!busy.captura;
+    sw.title = c && !c.available ? 'Ainda não existe neste sistema (só no Windows e no Mac).' : on ? 'Ligada: clique para desligar' : 'Desligada: clique para ligar';
+  }
+  for (const who of ['mesa', 'virtual', 'monitor']) {
+    const on = isOn(who), dot = $('d' + who[0].toUpperCase() + who.slice(1));
+    // verde = ligado e respondendo; vermelho = deveria estar ligado e nao responde; cinza = desligado
+    dot.className = 'dot ' + (up[who] && (on || who !== 'virtual') ? 'on' : on ? 'off' : '');
+    const sw = document.querySelector(`[data-sw="${who}"]`), missing = who !== 'virtual' && app && app[who] && !app[who].available;
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    sw.disabled = !app || !!missing || !!busy[who];
+    sw.title = missing ? 'Este computador não tem o AoIP Bridge instalado junto.' : on ? 'Ligado: clique para desligar' : 'Desligado: clique para ligar';
+  }
+  if (view === 'captura') { paintCaptura(); return; }
   const [who, tab] = target(), on = up[who], want = on ? url(who, tab) : '';
   $('view').hidden = !on; $('offMsg').hidden = on;
   if (want !== shown) { shown = want; $('view').src = want || 'about:blank'; }
   if (!on) {
-    const m = app && app.mesa;
-    $('offText').textContent = view === 'rede' ? 'Nenhum programa AOIP está ligado neste computador.' : `${NOME[who]} está desligada neste computador.` +
-      (who === 'mesa' && m && !m.available ? ' Este programa não encontrou o AoIP Bridge instalado.' : '');
-    $('offBtn').hidden = !(who === 'mesa' && m && m.available);
-    $('offBtn').textContent = 'Ligar a mesa';
+    const m = MODO[who], st = app && app[who];
+    $('offTitle').textContent = view === 'rede' ? 'Rede (Controller)' : m[0];
+    $('offText').textContent = view === 'rede' ? 'Nenhum modo AOIP está ligado neste computador. Ligue a Mesa ou a Placa virtual na lista ao lado.' :
+      (busy[who] ? 'Ligando… ' : 'Desligado neste computador. ') + m[1] + (st && !st.available ? ' Este computador não tem o AoIP Bridge instalado junto.' : '');
+    $('offBtn').hidden = !!busy[who] || view === 'rede' || !(st ? st.available !== false : true);
+    $('offBtn').textContent = 'Ligar ' + (who === 'mesa' ? 'a Mesa' : who === 'monitor' ? 'o Monitor' : 'a Placa virtual');
   }
-  const on2 = !!(app && app.mesa && (app.mesa.wanted || app.mesa.running));
-  $('footText').textContent = app && app.mesa && app.mesa.wanted ? 'A mesa liga junto com o programa.' : '';
-  $('mesaOff').hidden = !on2;
+  $('footText').textContent = up.virtual ? '' : 'A placa virtual não responde: o painel de modos depende dela.';
+}
+// Pagina da Captura: nao tem painel proprio, so explica e liga/desliga.
+function paintCaptura() {
+  const c = app && app.captura, m = MODO.captura, on = isOn('captura');
+  $('view').hidden = true; $('offMsg').hidden = false;
+  if (shown) { shown = ''; $('view').src = 'about:blank'; }
+  $('offTitle').textContent = m[0];
+  $('offText').textContent = !c ? 'A placa virtual não responde: a Captura depende dela.'
+    : !c.available ? m[1] + ' Ainda não existe neste sistema: só no Windows e no Mac.'
+    : busy.captura ? 'Aplicando… a placa virtual reinicia por alguns segundos.'
+    : on && c.problem ? 'Ligada, mas ainda sem som: ' + c.problem
+    : on ? `Ligada: o som deste computador vai para a rede no fluxo “${c.name || 'Saída de Áudio'}”.` + (app.virtual.on ? '' : ' Mas a Placa virtual está desligada: ligue-a para a Captura funcionar.')
+    : 'Desligada. ' + m[1];
+  $('offBtn').hidden = !c || !c.available || !!busy.captura;
+  $('offBtn').textContent = on ? 'Desligar a Captura' : 'Ligar a Captura';
 }
 async function tick() {
-  [up.mesa, up.virtual, app] = await Promise.all([alive('mesa'), alive('virtual'), call('/api/app')]);
+  [up.mesa, up.virtual, up.monitor, app] = await Promise.all([alive('mesa'), alive('virtual'), alive('monitor'), call('/api/app')]);
   if (app && app.version && app.version !== '{{VERSAO}}') { location.reload(); return; } // o programa foi atualizado
   paint();
 }
 for (const b of document.querySelectorAll('nav button[data-v]')) b.onclick = () => { view = b.dataset.v; try { localStorage.setItem('aoip-view', view); } catch (e) {} paint(); };
-$('offBtn').onclick = async () => { $('offBtn').disabled = true; await call('/api/app/mesa', {on: 1}); setTimeout(() => { $('offBtn').disabled = false; tick(); }, 2500); };
-// Desligar corta o som da mesa na rede: pede um segundo clique.
-let sure = 0;
-$('mesaOff').onclick = async () => {
-  const b = $('mesaOff');
-  if (!sure) {
-    b.textContent = 'O som da mesa vai parar. Desligar?'; b.classList.add('sure');
-    sure = setTimeout(() => { sure = 0; b.textContent = 'Desligar a mesa'; b.classList.remove('sure'); }, 5000);
-    return;
-  }
-  clearTimeout(sure); sure = 0; b.textContent = 'Desligar a mesa'; b.classList.remove('sure'); b.disabled = true;
-  await call('/api/app/mesa', {on: 0});
-  setTimeout(() => { b.disabled = false; tick(); }, 2800);
+
+// Ligar e desligar os modos. Desligar a Mesa ou a Placa virtual corta som na rede: pede confirmacao.
+const busy = {};
+async function setMode(who, on) {
+  busy[who] = true; paint();
+  await call('/api/app/' + who, {on: on ? 1 : 0});
+  setTimeout(async () => { busy[who] = false; await tick(); }, who === 'captura' ? 5000 : on ? 3000 : 2500);
+}
+const ASK = {
+  mesa: 'O som da mesa vai parar de chegar na rede. Desligar a Mesa?',
+  virtual: 'Os programas deste computador vão parar de receber e mandar som pela rede. Desligar a Placa virtual?',
+  captura: 'O som deste computador vai parar de ir para a rede. Desligar a Captura?',
+};
+let asking = '';
+function ask(who) {
+  asking = who; $('askText').textContent = ASK[who]; $('ask').hidden = false; $('askNo').focus();
+}
+$('askNo').onclick = () => { asking = ''; $('ask').hidden = true; };
+$('askYes').onclick = () => { const w = asking; asking = ''; $('ask').hidden = true; if (w) setMode(w, false); };
+for (const sw of document.querySelectorAll('[data-sw]')) sw.onclick = () => {
+  const who = sw.dataset.sw, on = isOn(who);
+  if (on && ASK[who]) ask(who); else setMode(who, !on);
+};
+$('offBtn').onclick = () => {
+  if (view === 'captura') { if (isOn('captura')) ask('captura'); else setMode('captura', true); return; }
+  const [who] = target(); setMode(who, true);
 };
 tick(); setInterval(tick, 3000);
 </script>

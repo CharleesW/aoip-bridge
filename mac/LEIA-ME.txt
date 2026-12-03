@@ -1,4 +1,4 @@
-AoIP Bridge para Mac - versao de teste 0.7.1
+AoIP Bridge para Mac - versao de teste 0.7.8
 ===========================================
 
 O que vem no pacote
@@ -7,7 +7,11 @@ O que vem no pacote
   O que o programa toca nas saidas vai para a rede; o que chega da rede aparece nas entradas.
   E o equivalente, no Mac, ao driver "AoIP Bridge ASIO" do Windows.
 - AoIP Bridge.app: o programa, numa janela so (sem navegador):
-    Rede (Controller) | Mesa (placa de verdade, ex.: Ui24R) | Placa virtual | Diagnostico
+    Rede (Controller) e os modos deste computador, cada um com sua chave de liga/desliga:
+    - Mesa (USB <-> Rede): placa de verdade, ex.: Ui24R
+    - Placa virtual (Rede <-> Programas)
+    - Monitor (Rede -> Computador): ouvir qualquer canal da rede numa saida deste Mac
+    - Captura (Computador -> Rede): o som que o Mac toca vai para a rede
   Fechar a janela nao para o audio.
 
 Instalar
@@ -29,6 +33,22 @@ Usar uma placa de verdade (mesa)
    acesso ao microfone (e a entrada da placa): aceite.
 2. Dali em diante a mesa liga junto com o Mac e volta sozinha se cair. Para parar:
    "Desligar a mesa", embaixo a esquerda.
+
+Monitor (ouvir um canal da rede)
+1. Ligue a chave "Monitor". Escolha a saida deste Mac (caixas, fone) ou "Saida padrao do
+   sistema", que segue a saida escolhida no Mac.
+2. Escolha a maquina e o canal (ou dois canais, esquerdo e direito) e o volume.
+   Se a saida padrao do Mac for a propria "AoIP Bridge", o Monitor avisa e nao toca nela
+   (o som voltaria para a rede).
+
+Captura (som do Mac para a rede)
+1. Ligue a chave "Captura". O que os programas do Mac tocam (navegador, QuickTime, Keynote)
+   vai para a rede num fluxo a parte chamado "NOME-DO-MAC - Saida de Audio" (2 canais).
+   A saida de som do Mac nao muda: a Captura so copia.
+2. Na primeira vez o Mac pede a permissao "Gravacao de Tela" (o macOS usa a mesma para o
+   som). Ajustes do Sistema > Privacidade e Seguranca > Gravacao de Tela: ligue o AoIP
+   ("AOIP-Bridge" ou "aoip-virtual"). Depois desligue e ligue a Captura de novo.
+3. Precisa do macOS 13 (Ventura) ou mais novo.
 
 Como funciona por dentro
 - O driver (AoIPBridge.driver) so troca audio com um programa auxiliar (aoip-virtual), que o

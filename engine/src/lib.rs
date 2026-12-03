@@ -169,7 +169,7 @@ fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr, instance: u8) -> Res<()> {
     let follower = Arc::new(Mutex::new(ptp::Follower::default()));
     // Quem esta com placa de verdade (a mesa) tem preferencia para ser o relogio.
     // AOIP_SO_OBSERVAR=1: so segue o relogio (ex.: um painel de controle por Wi-Fi).
-    let priority1 = if std::env::var_os("AOIP_SO_OBSERVAR").is_some() {
+    let priority1 = if std::env::var_os("AOIP_SO_OBSERVAR").is_some() || monitor_mode() {
         ptp::OBSERVER_PRIORITY1
     } else if instance == 0 {
         ptp::CARD_PRIORITY1
@@ -271,7 +271,9 @@ fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr, instance: u8) -> Res<()> {
 
 /// Controller: anuncia esta maquina a rede uma vez por segundo e guarda as outras que se
 /// anunciam (para o painel mostrar todas e rotear entre elas).
-fn spawn_nodes(shared: Arc<Shared>, clock: Arc<Clock>, iface: Ipv4Addr, id: String, control: u16) -> Res<()> {
+/// `announce` falso (Monitor): so escuta as outras maquinas, para mostrar os nomes dos canais,
+/// sem aparecer no Controller.
+fn spawn_nodes(shared: Arc<Shared>, clock: Arc<Clock>, iface: Ipv4Addr, id: String, control: u16, announce: bool) -> Res<()> {
     use aoip_core::routing::{note_node, NodeInfo, ANNOUNCE_GROUP, ANNOUNCE_PORT};
     let sender = net::sender(iface, selftest())?;
     let sock = net::listener(ANNOUNCE_GROUP, ANNOUNCE_PORT, iface)?;
@@ -280,10 +282,20 @@ fn spawn_nodes(shared: Arc<Shared>, clock: Arc<Clock>, iface: Ipv4Addr, id: Stri
         let mut buf = vec![0u8; 16 * 1024];
         let mut last = None::<Instant>;
         let mut keep = net::Keepalive::new(ANNOUNCE_GROUP, iface);
+        let mut meter = aoip_core::routing::NetMeter::new();
         while !clock.stop.load(Relaxed) {
-            if last.map_or(true, |t| t.elapsed() >= Duration::from_secs(1)) {
+            if announce && last.map_or(true, |t| t.elapsed() >= Duration::from_secs(1)) {
                 last = Some(Instant::now());
-                let own = NodeInfo::from_shared(&shared, id.clone(), iface, control);
+                let mut own = NodeInfo::from_shared(&shared, id.clone(), iface, control);
+                // Saude da rede desta maquina: placa de rede, trafego e falhas do ultimo minuto.
+                let (link, wifi) = net::link_info(iface);
+                let t = &shared.tx_diag;
+                let mut faults = t.jumps.load(Relaxed) + t.errors.load(Relaxed) + shared.status.lock().unwrap().underruns;
+                for r in &shared.rx_diag {
+                    faults += r.lost.load(Relaxed) + r.jumps.load(Relaxed) + r.underruns.load(Relaxed);
+                }
+                let (kbps, per_min) = meter.add(Instant::now(), t.bytes.load(Relaxed), faults);
+                own.net = aoip_core::routing::NetHealth { link_mbps: link, wifi, tx_kbps: kbps, faults: per_min };
                 let _ = sender.send_to(own.encode().as_bytes(), (ANNOUNCE_GROUP, ANNOUNCE_PORT));
                 note_node(&mut shared.nodes.lock().unwrap(), own, true, Instant::now());
             }
@@ -652,16 +664,29 @@ pub fn resolve_iface(shared: &Shared, cfg: &Config) -> Res<Ipv4Addr> {
     Ok(ip)
 }
 
+/// Modo Monitor: este processo so escuta (nao envia fluxos, nao aparece no Controller e so
+/// segue o relogio). Ligado uma vez, no inicio, pelo programa da mesa aberto com --monitor.
+static MONITOR: AtomicBool = AtomicBool::new(false);
+
+pub fn set_monitor_mode() {
+    MONITOR.store(true, Relaxed);
+}
+
+pub fn monitor_mode() -> bool {
+    MONITOR.load(Relaxed)
+}
+
 /// Liga a rede para uma placa com `dev_ins` entradas e `dev_outs` saidas em `dev_rate` Hz.
 /// `flow_base` desloca os enderecos multicast dos fluxos enviados (para dois programas no
 /// mesmo computador nao usarem o mesmo endereco).
 pub fn start_network(
     shared: &Arc<Shared>, cfg: &Config, iface: Ipv4Addr, dev_ins: usize, dev_outs: usize, dev_rate: u32, flow_base: u32,
 ) -> Res<(Network, Capture, Playback)> {
-    let net_tx = if cfg.tx_channels == 0 { dev_ins } else { cfg.tx_channels }.clamp(1, 64);
+    let monitor = monitor_mode();
+    let net_tx = if monitor { 0 } else { if cfg.tx_channels == 0 { dev_ins } else { cfg.tx_channels }.clamp(1, 64) };
     // Nome na rede: o escolhido, ou o nome do computador ("PC-IGREJA"); a placa virtual
     // ganha " Virtual" para nao se confundir com o AoIP Bridge do mesmo computador.
-    let auto = auto_name(&net::computer_name(), if flow_base == 0 { "" } else { " Virtual" });
+    let auto = auto_name(&net::computer_name(), if monitor { " Monitor" } else if flow_base == 0 { "" } else { " Virtual" });
     let name = cfg.flow_name(&auto);
     {
         let mut st = shared.status.lock().unwrap();
@@ -685,7 +710,7 @@ pub fn start_network(
         *clock.gmid.lock().unwrap() = Some([0x02, 0, 0, 0xFF, 0xFE, 0, 0, 0x01]);
         clock.locked.store(true, Relaxed);
     } else {
-        spawn_ptp(clock.clone(), iface, if flow_base == 0 { 0 } else { 1 })?;
+        spawn_ptp(clock.clone(), iface, if monitor { 2 } else if flow_base == 0 { 0 } else { 1 })?;
     }
 
     // Fluxos TX: ate 8 canais cada, em enderecos multicast consecutivos (239.69.x.y).
@@ -715,16 +740,21 @@ pub fn start_network(
     // So a placa virtual (pode ficar horas sem programa de audio); a de verdade toca sempre.
     let fed = Arc::new(AtomicU64::new(0));
     shared.tx_diag.idle.store(false, Relaxed);
-    spawn_tx(shared.clone(), clock.clone(), tx_fifo.clone(), flows, iface, 0, (flow_base != 0).then(|| fed.clone()))?;
+    if !monitor {
+        spawn_tx(shared.clone(), clock.clone(), tx_fifo.clone(), flows, iface, 0, (flow_base != 0).then(|| fed.clone()))?;
+    }
     spawn_rx(shared.clone(), rx_fifos.clone(), iface, clock.clone(), own.clone())?;
     // Controller: o AoIP Bridge usa a porta 8791 e a placa virtual a 8792 (podem estar no
     // mesmo computador). Sem a porta de comandos o resto funciona; o painel avisa.
     let instance = if flow_base == 0 { 0u16 } else { 1 };
     let control = aoip_core::routing::CONTROL_PORT + instance;
-    if let Err(e) = spawn_control(shared.clone(), clock.clone(), control) {
+    if monitor {
+        // so escuta: sem porta de comandos
+    } else if let Err(e) = spawn_control(shared.clone(), clock.clone(), control) {
         shared.status.lock().unwrap().notice = e.to_string();
     }
-    spawn_nodes(shared.clone(), clock.clone(), iface, format!("{iface}/{instance}"), control)?;
+    let node_id = if monitor { format!("{iface}/2") } else { format!("{iface}/{instance}") };
+    spawn_nodes(shared.clone(), clock.clone(), iface, node_id, control, !monitor)?;
 
     // Entrada da placa -> matriz TX -> fila de rede.
     let (sh, fifo) = (shared.clone(), tx_fifo.clone());
