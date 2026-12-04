@@ -123,6 +123,78 @@ pub fn build_announce(id: [u8; 8], seq: u16, ts_ns: u128, priority1: u8) -> Vec<
 
 /// So observa: nunca gera o relogio (ex.: um painel de controle num computador por Wi-Fi).
 pub const OBSERVER_PRIORITY1: u8 = 255;
+
+/// Preferencia deste computador para ser o relogio da rede (vale para todos os programas dele).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ClockPref {
+    /// Decide sozinho: mesa antes de placa virtual, cabo 1000 antes de 100, Wi-Fi por ultimo.
+    #[default]
+    Auto,
+    /// Este e o relogio sempre que estiver ligado.
+    Principal,
+    /// Assume se o principal sair.
+    Reserva,
+    /// So segue o relogio dos outros.
+    Nunca,
+}
+
+impl ClockPref {
+    pub fn parse(s: &str) -> Self {
+        match s.trim() {
+            "principal" => Self::Principal,
+            "reserva" => Self::Reserva,
+            "nunca" => Self::Nunca,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Principal => "principal",
+            Self::Reserva => "reserva",
+            Self::Nunca => "nunca",
+        }
+    }
+}
+
+/// Prioridade 1 escolhida a mao: principal e reserva ganham de qualquer automatico, mas
+/// aparelhos Dante em AES67 (128) continuam ganhando de todos.
+pub const PRINCIPAL_PRIORITY1: u8 = 200;
+pub const RESERVA_PRIORITY1: u8 = 220;
+
+/// Prioridade 1 que este programa anuncia. `card`: tem placa de verdade (a mesa);
+/// `link_mbps`: velocidade do cabo (0 = nao sei); `wifi`: esta no Wi-Fi.
+/// No automatico: mesa no cabo 1000 (240) < mesa no 100 (242) < placa virtual no 1000 (244)
+/// < placa virtual no 100 (246) < qualquer um no Wi-Fi (254, o relogio oscila no ar).
+pub fn clock_priority(pref: ClockPref, card: bool, link_mbps: u32, wifi: bool) -> u8 {
+    match pref {
+        ClockPref::Principal => PRINCIPAL_PRIORITY1,
+        ClockPref::Reserva => RESERVA_PRIORITY1,
+        ClockPref::Nunca => OBSERVER_PRIORITY1,
+        ClockPref::Auto if wifi => OWN_PRIORITY1,
+        ClockPref::Auto => 240 + if card { 0 } else { 4 } + if link_mbps >= 1000 { 0 } else { 2 },
+    }
+}
+
+/// Le a preferencia guardada (texto "relogio=..."); sem arquivo, automatico.
+pub fn parse_clock_pref(text: &str) -> ClockPref {
+    text.lines().find_map(|l| l.trim().strip_prefix("relogio=")).map_or(ClockPref::Auto, ClockPref::parse)
+}
+
+/// Arquivo da preferencia, na pasta do usuario (um so para a mesa, a placa virtual e o monitor).
+pub fn clock_pref_path() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
+    std::path::Path::new(&home).join(".aoip-relogio.conf")
+}
+
+pub fn load_clock_pref() -> ClockPref {
+    std::fs::read_to_string(clock_pref_path()).map_or(ClockPref::Auto, |t| parse_clock_pref(&t))
+}
+
+pub fn save_clock_pref(pref: ClockPref) -> std::io::Result<()> {
+    std::fs::write(clock_pref_path(), format!("relogio={}\n", pref.name()))
+}
 /// Um relogio que parou de anunciar por este tempo deixa de ser seguido.
 pub const ANNOUNCE_TIMEOUT_NS: i128 = 4_000_000_000;
 
@@ -144,6 +216,20 @@ impl Election {
 
     pub fn priority1(&self) -> u8 {
         self.priority1
+    }
+
+    /// A preferencia ou a rede deste computador mudou. Se ficou melhor que o relogio atual,
+    /// assume em `MASTER_TIMEOUT_NS`; se ficou pior, o melhor da rede assume e este cede.
+    pub fn set_priority1(&mut self, priority1: u8, now_ns: i128) {
+        if priority1 == self.priority1 {
+            return;
+        }
+        self.priority1 = priority1;
+        if let Some((p, g, t)) = self.best {
+            if now_ns - t <= ANNOUNCE_TIMEOUT_NS && (p, g) < (priority1, self.own) {
+                self.last_better = t; // ja tem um melhor anunciando: nao assume
+            }
+        }
     }
 
     /// Registra um Announce recebido (prioridade 1 e identidade do grandmaster).
@@ -306,6 +392,52 @@ mod tests {
         let mut f = Follower::default();
         f.on_msg(parse(&sync).unwrap().1, 500);
         assert_eq!(f.on_msg(parse(&fu).unwrap().1, 900), Some(1_700_000_000_123_456_789 - 500));
+    }
+
+    #[test]
+    fn clock_priority_prefers_card_cable_and_choice() {
+        use ClockPref::*;
+        let mesa_1g = clock_priority(Auto, true, 1000, false);
+        let mesa_100 = clock_priority(Auto, true, 100, false);
+        let virt_1g = clock_priority(Auto, false, 1000, false);
+        let virt_100 = clock_priority(Auto, false, 0, false);
+        let wifi = clock_priority(Auto, true, 866, true);
+        assert!(mesa_1g < mesa_100 && mesa_100 < virt_1g && virt_1g < virt_100 && virt_100 < wifi);
+        assert_eq!(wifi, OWN_PRIORITY1, "Wi-Fi so se nao houver mais ninguem");
+        assert!(clock_priority(Principal, false, 0, true) < clock_priority(Reserva, true, 1000, false));
+        assert!(clock_priority(Reserva, false, 100, false) < mesa_1g);
+        assert!(128 < clock_priority(Principal, true, 1000, false), "aparelho Dante continua ganhando");
+        assert_eq!(clock_priority(Nunca, true, 1000, false), OBSERVER_PRIORITY1);
+        assert!(mesa_1g < CARD_PRIORITY1, "ganha das versoes antigas");
+        assert_eq!(parse_clock_pref("x=1\nrelogio=reserva\n"), Reserva);
+        assert_eq!(parse_clock_pref(""), Auto);
+        for p in [Auto, Principal, Reserva, Nunca] {
+            assert_eq!(ClockPref::parse(p.name()), p);
+        }
+    }
+
+    #[test]
+    fn changing_priority_takes_over_or_yields() {
+        let sec = 1_000_000_000i128;
+        let (a, b) = (clock_id(std::net::Ipv4Addr::new(192, 168, 5, 10), 0), clock_id(std::net::Ipv4Addr::new(192, 168, 5, 48), 0));
+        // b segue a (mesa no cabo, 240); b vira "principal" (200) e assume depois da espera
+        let mut e = Election::new(b, 244, 0);
+        e.on_announce(240, a, 10 * sec);
+        assert!(!e.is_master(11 * sec));
+        e.set_priority1(PRINCIPAL_PRIORITY1, 11 * sec);
+        e.on_announce(240, a, 12 * sec);
+        assert!(!e.is_master(15 * sec), "espera um pouco antes de assumir");
+        e.on_announce(240, a, 16 * sec);
+        assert!(e.is_master(18 * sec), "o principal assume");
+        // a era o relogio e passou para "nunca": cede na hora
+        let mut m = Election::new(a, 240, 0);
+        assert!(m.is_master(8 * sec));
+        m.set_priority1(OBSERVER_PRIORITY1, 9 * sec);
+        assert!(!m.is_master(9 * sec));
+        // a era o relogio e ficou pior que b, que ja anuncia: cede sem esperar
+        let mut w = Election::new(a, 240, 0);
+        w.on_announce(PRINCIPAL_PRIORITY1, b, 20 * sec);
+        assert!(!w.is_master(21 * sec));
     }
 
     #[test]

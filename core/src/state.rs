@@ -195,6 +195,29 @@ pub fn choose_iface(saved: &str, list: &[NetIface]) -> (Option<std::net::Ipv4Add
     }
 }
 
+/// Placa automatica: o palpite do sistema so vale se essa placa estiver ligada de verdade.
+/// O Windows, com o cabo solto e IP fixo, ainda responde com o IP do cabo; nesse caso usa a
+/// primeira placa ligada da lista (o Wi-Fi, por exemplo).
+pub fn auto_iface(guess: Option<std::net::Ipv4Addr>, list: &[NetIface]) -> Option<std::net::Ipv4Addr> {
+    match guess {
+        Some(ip) if list.is_empty() || list.iter().any(|i| i.ip == ip) => Some(ip),
+        _ => list.first().map(|i| i.ip),
+    }
+}
+
+/// Com a rede ja ligada em `current`: precisa religar em outra placa? Sim quando a placa em
+/// uso sumiu (cabo solto, Wi-Fi caiu) e existe outra ligada, ou quando a placa escolhida em
+/// Configuracao voltou e nao e a que esta em uso.
+pub fn iface_should_change(current: std::net::Ipv4Addr, saved: &str, list: &[NetIface]) -> bool {
+    if list.is_empty() {
+        return false; // nenhuma rede ligada: nao ha para onde ir
+    }
+    match choose_iface(saved, list).0 {
+        Some(wanted) => wanted != current,
+        None => !list.iter().any(|i| i.ip == current),
+    }
+}
+
 /// Matriz editada pela interface e lida pelo callback de audio. O callback guarda
 /// uma copia e so a troca quando `version` muda, sem esperar por trava.
 pub struct MatrixCell {
@@ -423,6 +446,38 @@ mod tests {
         assert!(ip.is_none() && note.unwrap().contains("192.168.5.49"));
         let (ip, note) = choose_iface("Ethernet 2", &list);
         assert!(ip.is_none() && note.unwrap().contains("Ethernet 2"));
+    }
+
+    #[test]
+    fn auto_iface_ignores_unplugged_cable() {
+        let nic = |id: &str, ip: &str| NetIface { id: id.into(), label: id.into(), ip: ip.parse().unwrap() };
+        let wifi = nic("Wi-Fi", "192.168.5.48");
+        let cabo = nic("Ethernet", "192.168.10.68");
+        let ip = |s: &str| Some(s.parse().unwrap());
+        // cabo solto: o Windows ainda responde com o IP do cabo
+        assert_eq!(auto_iface(ip("192.168.10.68"), &[wifi.clone()]), ip("192.168.5.48"));
+        assert_eq!(auto_iface(ip("192.168.10.68"), &[cabo.clone(), wifi.clone()]), ip("192.168.10.68"));
+        assert_eq!(auto_iface(None, &[wifi.clone()]), ip("192.168.5.48"));
+        assert_eq!(auto_iface(ip("10.0.0.1"), &[]), ip("10.0.0.1"));
+        assert_eq!(auto_iface(None, &[]), None);
+    }
+
+    #[test]
+    fn iface_change_when_in_use_one_goes_away() {
+        let nic = |id: &str, ip: &str| NetIface { id: id.into(), label: id.into(), ip: ip.parse().unwrap() };
+        let wifi = nic("Wi-Fi", "192.168.5.48");
+        let cabo = nic("Ethernet", "192.168.10.68");
+        let cur = "192.168.10.68".parse().unwrap();
+        // automatico: cabo saiu e o Wi-Fi esta ligado -> troca
+        assert!(iface_should_change(cur, "", &[wifi.clone()]));
+        assert!(!iface_should_change(cur, "", &[cabo.clone(), wifi.clone()]));
+        // nada ligado: espera
+        assert!(!iface_should_change(cur, "", &[]));
+        // escolhido o cabo, rodando no Wi-Fi: cabo voltou -> volta para ele
+        let no_wifi = "192.168.5.48".parse().unwrap();
+        assert!(iface_should_change(no_wifi, "Ethernet", &[cabo.clone(), wifi.clone()]));
+        assert!(!iface_should_change(no_wifi, "Ethernet", &[wifi.clone()]));
+        assert!(!iface_should_change(cur, "Ethernet", &[cabo, wifi]));
     }
 
     #[test]

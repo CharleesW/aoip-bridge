@@ -1,4 +1,4 @@
-AoIP Bridge para Windows (versao de teste 0.7.8)
+AoIP Bridge para Windows (versao de teste 0.7.11)
 ===============================================
 
 ATENCAO: versao de teste. Testada num notebook Windows com o REAPER; ainda nao com a Ui24R
@@ -57,6 +57,13 @@ COMO USAR NO REAPER
    - Mudou algo em Configuracao? Vale na hora (a rede religa em ~1 s).
 4. O Firewall do Windows e liberado pelo instalador (UDP 319, 320, 5004, 8793, 9875 e,
    para o Controller, TCP 8791 e 8792 so da rede local).
+
+RELOGIO DA REDE
+- Todos os computadores seguem a hora de um so (o "relogio"). No Controller ele aparece
+  marcado RELOGIO, e quem assume se ele sair aparece como RESERVA.
+- Em Configuracao > "Relogio da rede (este computador)": Automatico (mesa antes de placa
+  virtual, cabo antes de Wi-Fi), Principal, Reserva ou Nunca. Vale na hora.
+- Escolha como Principal o computador mais estavel, ligado por cabo.
 
 LIMITES DESTA VERSAO (importante)
 - O AoIP NAO aparece na lista de saidas de som do Windows (caixas/fones): isso exige um

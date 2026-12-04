@@ -1,4 +1,4 @@
-AoIP Bridge para Mac - versao de teste 0.7.8
+AoIP Bridge para Mac - versao de teste 0.7.11
 ===========================================
 
 O que vem no pacote
@@ -49,6 +49,13 @@ Captura (som do Mac para a rede)
    som). Ajustes do Sistema > Privacidade e Seguranca > Gravacao de Tela: ligue o AoIP
    ("AOIP-Bridge" ou "aoip-virtual"). Depois desligue e ligue a Captura de novo.
 3. Precisa do macOS 13 (Ventura) ou mais novo.
+
+Relogio da rede
+- Todos os computadores seguem a hora de um so (o "relogio"). No Controller ele aparece
+  marcado RELOGIO, e quem assume se ele sair aparece como RESERVA.
+- Em Configuracao > "Relogio da rede (este computador)": Automatico (mesa antes de placa
+  virtual, cabo antes de Wi-Fi), Principal, Reserva ou Nunca. Vale na hora.
+- Escolha como Principal o computador mais estavel, ligado por cabo.
 
 Como funciona por dentro
 - O driver (AoIPBridge.driver) so troca audio com um programa auxiliar (aoip-virtual), que o

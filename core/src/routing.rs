@@ -208,6 +208,10 @@ pub struct NetHealth {
     pub wifi: bool,
     pub tx_kbps: u32,
     pub faults: u32,
+    /// Prioridade para ser o relogio (menor ganha; 255 = nunca; 0 = versao antiga, nao diz)
+    /// e se esta gerando o relogio da rede agora.
+    pub clock_p1: u8,
+    pub clock_master: bool,
 }
 
 /// Mede o trafego enviado e as falhas a partir dos contadores (que so crescem).
@@ -260,7 +264,7 @@ impl NodeInfo {
             self.virtual_card as u8, self.tx.len(), self.routes.len()
         );
         let n = &self.net;
-        t += &format!("link={}\nwifi={}\nkbps={}\nfaults={}\n", n.link_mbps, n.wifi as u8, n.tx_kbps, n.faults);
+        t += &format!("link={}\nwifi={}\nkbps={}\nfaults={}\nclk={}\ngm={}\n", n.link_mbps, n.wifi as u8, n.tx_kbps, n.faults, n.clock_p1, n.clock_master as u8);
         for (k, label) in self.tx.iter().enumerate() {
             if *label != tx_label(k, "") {
                 t += &format!("n{k}={}\n", clean(label, 40));
@@ -298,6 +302,8 @@ impl NodeInfo {
                 "wifi" => net.wifi = v == "1",
                 "kbps" => net.tx_kbps = v.parse().unwrap_or(0),
                 "faults" => net.faults = v.parse().unwrap_or(0),
+                "clk" => net.clock_p1 = v.parse().unwrap_or(0),
+                "gm" => net.clock_master = v == "1",
                 _ => {
                     if let Some(i) = k.strip_prefix('n').and_then(|i| i.parse::<usize>().ok()) {
                         names.push((i, v.to_string()));
@@ -470,7 +476,7 @@ mod tests {
             version: "0.6.0".into(), virtual_card: false,
             tx: vec!["Ch 01 Bumbo".into(), "Ch 02".into(), "Ch 03 Caixa".into()],
             routes: vec![None, Some(("NOTE Virtual : 1".into(), 1)), None],
-            net: NetHealth { link_mbps: 100, wifi: false, tx_kbps: 37_300, faults: 3 },
+            net: NetHealth { link_mbps: 100, wifi: false, tx_kbps: 37_300, faults: 3, clock_p1: 242, clock_master: true },
         };
         let text = n.encode();
         assert!(!text.contains("n1="), "nome padrao nao vai no anuncio");

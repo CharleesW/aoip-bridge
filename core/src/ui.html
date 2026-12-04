@@ -146,7 +146,7 @@ table.diag .bad{color:var(--err)}table.diag .warn{color:var(--warn)}
 .ctl button.tog{background:none;border:none;padding:0 4px 0 0;color:var(--text);font:inherit;cursor:pointer}
 .ctl button.ren{background:none;border:none;padding:0;color:var(--text-3);cursor:pointer;font-size:11px;writing-mode:horizontal-tb;margin-bottom:2px}
 .ctl .tag{font-size:10px;color:var(--text-3);font-weight:400}
-.ctl .clk{color:var(--info);font-size:10px;font-weight:600}
+.ctl .clk{color:var(--info);font-size:10px;font-weight:600}.ctl .clk.res{color:var(--text-2)}
 .ctl .net{display:block;margin-top:2px;font-size:10.5px;font-weight:500;color:var(--text-3);white-space:nowrap}
 .ctl .net.ok{color:var(--text-2)}.ctl .net.warn{color:var(--warn)}.ctl .net.bad{color:var(--err)}
 .mon output{color:var(--text);font-weight:600}
@@ -370,6 +370,12 @@ kbd{box-shadow:none}
           <option value="4">4 ms: recomendado</option>
           <option value="8">8 ms: se houver estalos</option>
           <option value="16">16 ms: Wi-Fi ou computador lento</option></select></label>
+        <label>Relógio da rede (este computador)<select id="fClock" aria-describedby="fClockMsg">
+          <option value="auto">Automático</option>
+          <option value="principal">Principal</option>
+          <option value="reserva">Reserva</option>
+          <option value="nunca">Nunca</option>
+        </select><span class="msg" id="fClockMsg"></span></label>
         <label class="check"><span><input type="checkbox" id="fUpd">Procurar atualizações no GitHub</span><span class="msg" id="fUpdMsg"></span></label>
         <div><button id="fUpdNow" type="button">Procurar agora</button></div>
         <button class="primary" id="fSave">Salvar e iniciar</button>
@@ -510,6 +516,7 @@ function renderForm() {
   $('fTx').innerHTML = [0, 2, 8, 16, 24, 32, 64].map(n => `<option value="${n}"${n === S.cfg.tx ? ' selected' : ''}>${n ? n : 'Todas as entradas da placa'}</option>`).join('');
   $('fLat').value = [2, 4, 8, 16].includes(S.cfg.latency) ? S.cfg.latency : 4;
   $('fUpd').checked = S.cfg.updates !== false;
+  if (document.activeElement !== $('fClock')) { $('fClock').value = S.clockPref || 'auto'; clockMsg(); }
   // Placa virtual: escolhe os proprios canais, bloco e taxa (como no icone perto do relogio).
   // (a placa virtual do Mac ainda tem formato fixo: 32x32 a 48 kHz)
   const vset = S.virtual && OS === 'Windows';
@@ -827,6 +834,13 @@ $('updBtn').onclick = async () => {
     await post('/api/update', {});
 };
 $('fUpdNow').onclick = () => post('/api/update/check', {});
+// Relogio: grava na hora (vale para a mesa, a placa virtual e o monitor deste computador).
+$('fClock').onchange = async e => {
+  const pref = e.target.value; e.target.blur();
+  if (await post('/api/clock', {pref})) { S.clockPref = pref; clockMsg(); }
+};
+const CLOCK_MSG = {auto: 'Mesa antes de placa virtual, cabo antes de Wi-Fi.', principal: 'Este computador é o relógio sempre que estiver ligado.', reserva: 'Assume se o principal sair da rede.', nunca: 'Só segue o relógio dos outros.'};
+function clockMsg() { $('fClockMsg').textContent = (CLOCK_MSG[$('fClock').value] || '') + ' Vale na hora, sem reiniciar o áudio.'; }
 
 // ---------------------------------------------------------------- abas
 const PARAMS = new URLSearchParams(location.search), EMBED = PARAMS.get('embed') === '1';
@@ -934,7 +948,7 @@ function netLine(n) {
 }
 function renderCtl() {
   const srcs = ctlSources(), rxs = S.nodes || [];
-  const key = JSON.stringify([srcs.map(s => [s.id, s.ip, s.ch.map(c => c.label + c.flow + c.c)]), rxs.map(n => [n.id, n.routes]), ctlOpen, S.gmIp]);
+  const key = JSON.stringify([srcs.map(s => [s.id, s.ip, s.ch.map(c => c.label + c.flow + c.c)]), rxs.map(n => [n.id, n.routes, n.net && n.net.gm, n.net && n.net.clk]), ctlOpen, S.gmIp]);
   if (key === ctlKey) {
     // So os numeros da rede mudaram: troca so essas linhas (nao refaz a tabela embaixo do mouse).
     for (const n of rxs) { const el = document.querySelector(`[data-net="${CSS.escape(n.id)}"]`); if (el) el.outerHTML = netLine(n); }
@@ -942,11 +956,18 @@ function renderCtl() {
   }
   ctlKey = key;
   if (!rxs.length) { $('ctlGrid').innerHTML = `<tbody><tr><th style="padding:12px">Procurando máquinas na rede… (o painel mostra as máquinas com o AoIP ligado)</th></tr></tbody>`; return; }
-  const open = k => !!ctlOpen[k], clock = ip => ip && ip === S.gmIp ? ' <span class="clk" title="Relógio mestre da rede">RELÓGIO</span>' : '';
+  // Relogio: quem diz que esta gerando (0.7.9+); sem isso, o IP do mestre (versoes antigas).
+  // Reserva: entre os outros que podem ser relogio, o de menor prioridade (quem assume se ele sair).
+  const anyGm = rxs.some(n => n.net && n.net.gm);
+  const isGm = n => anyGm ? !!(n.net && n.net.gm) : !!n.ip && n.ip === S.gmIp && !n.virtual;
+  const cand = rxs.filter(n => !isGm(n) && n.net && n.net.clk > 0 && n.net.clk < 255).sort((a, b) => a.net.clk - b.net.clk);
+  const reserveId = cand.length ? cand[0].id : '';
+  const open = k => !!ctlOpen[k], clock = n => isGm(n) ? ' <span class="clk" title="Relógio da rede: todos seguem a hora desta máquina">RELÓGIO</span>'
+    : n.id === reserveId ? ' <span class="clk res" title="Se o relógio sair da rede, esta máquina assume em uns 7 segundos">RESERVA</span>' : '';
   let h = '<thead><tr><th rowspan="2" style="min-width:150px">Recebe ↓ &nbsp; Envia →</th>';
   for (const s of srcs) {
     const o = open('s:' + s.id);
-    h += `<th class="dev" colspan="${o ? s.ch.length : 1}" title="${esc(s.name)} (${esc(s.ip)}): ${s.ch.length} canais"><button class="tog" data-act="tog" data-key="s:${esc(s.id)}" aria-expanded="${o}">${o ? '▾' : '▸'} ${esc(s.name)}</button>${clock(s.ip)} <span class="tag">${s.ch.length}</span></th>`;
+    h += `<th class="dev" colspan="${o ? s.ch.length : 1}" title="${esc(s.name)} (${esc(s.ip)}): ${s.ch.length} canais"><button class="tog" data-act="tog" data-key="s:${esc(s.id)}" aria-expanded="${o}">${o ? '▾' : '▸'} ${esc(s.name)}</button>${s.node ? clock(s.node) : !anyGm && s.ip === S.gmIp ? ' <span class="clk" title="Relógio da rede">RELÓGIO</span>' : ''} <span class="tag">${s.ch.length}</span></th>`;
   }
   h += '</tr><tr class="chn">';
   for (const s of srcs) {
@@ -970,7 +991,7 @@ function renderCtl() {
         cells.push(`<td class="sum g${cnt ? ' on' : ''}" data-act="pair" data-rx="${esc(n.id)}" data-src="${esc(s.id)}" title="${cnt ? cnt + ' ligação(ões)' : 'Nenhuma ligação'} de ${esc(s.name)} para ${esc(n.name)}. Clique para ${cnt ? 'desligar' : 'ligar 1 para 1'}.">${cnt || ''}</td>`);
       }
     }
-    h += `<tr class="node"><th><button class="tog" data-act="tog" data-key="r:${esc(n.id)}" aria-expanded="${o}">${o ? '▾' : '▸'} ${esc(n.name)}</button>${clock(n.ip)} <span class="tag">${n.routes.length} entradas${n.own ? ' · este computador' : ''}</span>${netLine(n)}</th>${o ? cells.map(() => '<td class="sum"></td>').join('') : cells.join('')}</tr>`;
+    h += `<tr class="node"><th><button class="tog" data-act="tog" data-key="r:${esc(n.id)}" aria-expanded="${o}">${o ? '▾' : '▸'} ${esc(n.name)}</button>${clock(n)} <span class="tag">${n.routes.length} entradas${n.own ? ' · este computador' : ''}</span>${netLine(n)}</th>${o ? cells.map(() => '<td class="sum"></td>').join('') : cells.join('')}</tr>`;
     if (!o) continue;
     n.routes.forEach((r, j) => {
       h += `<tr><th>${rxLabel(n, j)}</th>`;

@@ -8,12 +8,12 @@ pub mod update;
 pub mod virtual_card;
 
 use aoip_core::diag::Sequence;
-use aoip_core::state::{auto_name, choose_iface, device_of_flow, note_peaks, Config, Flow, Shared, NET_RX, RX_SLOTS};
+use aoip_core::state::{auto_iface, auto_name, choose_iface, iface_should_change, device_of_flow, note_peaks, Config, Flow, Shared, NET_RX, RX_SLOTS};
 use aoip_core::{matrix::Matrix, ptp, resample::DriftFifo, rtp, sap, sdp::Session};
 use aoip_core::{FRAMES_PER_PACKET, MAX_FLOW_CHANNELS, RATE};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -90,6 +90,9 @@ pub struct Clock {
     /// Ultima medida recebida do relogio seguido (relogio local, ns). O painel avisa quando
     /// para de chegar; o audio segue com a ultima hora conhecida, sem cortar.
     pub last_sync: AtomicI64,
+    /// Prioridade 1 deste programa para ser o relogio (menor ganha; 255 = nunca), para o
+    /// Controller mostrar quem e o relogio e quem e a reserva.
+    pub priority1: AtomicU8,
 }
 
 impl Clock {
@@ -167,15 +170,19 @@ pub fn realtime_thread_for(_period: Duration, _busy: Duration) -> bool {
 fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr, instance: u8) -> Res<()> {
     let own = ptp::clock_id(iface, instance);
     let follower = Arc::new(Mutex::new(ptp::Follower::default()));
-    // Quem esta com placa de verdade (a mesa) tem preferencia para ser o relogio.
-    // AOIP_SO_OBSERVAR=1: so segue o relogio (ex.: um painel de controle por Wi-Fi).
-    let priority1 = if std::env::var_os("AOIP_SO_OBSERVAR").is_some() || monitor_mode() {
-        ptp::OBSERVER_PRIORITY1
-    } else if instance == 0 {
-        ptp::CARD_PRIORITY1
-    } else {
-        ptp::OWN_PRIORITY1
+    // Quem pode ser o relogio: a preferencia do computador (principal, reserva, automatico,
+    // nunca) e, no automatico, mesa antes de placa virtual, cabo 1000 antes de 100 e Wi-Fi por
+    // ultimo. O Monitor e AOIP_SO_OBSERVAR=1 (ex.: painel por Wi-Fi) so seguem.
+    let observer = std::env::var_os("AOIP_SO_OBSERVAR").is_some() || monitor_mode();
+    let wanted_priority = move || {
+        if observer {
+            return ptp::OBSERVER_PRIORITY1;
+        }
+        let (link, wifi) = net::link_info(iface);
+        ptp::clock_priority(ptp::load_clock_pref(), instance == 0, link, wifi)
     };
+    let priority1 = wanted_priority();
+    clock.priority1.store(priority1, Relaxed);
     let election = Arc::new(Mutex::new(ptp::Election::new(own, priority1, clock.local_ns())));
     for port in [ptp::EVENT_PORT, ptp::GENERAL_PORT] {
         let sock = net::listener(ptp::GROUP, port, iface)
@@ -236,8 +243,18 @@ fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr, instance: u8) -> Res<()> {
     std::thread::spawn(move || {
         realtime_thread();
         let (mut seq, mut tick) = (0u16, 0u32);
+        let mut priority1 = priority1;
         while !clock.stop.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(125));
+            if tick % 24 == 0 {
+                // a cada ~3 s: a preferencia ou a rede (cabo/Wi-Fi) podem ter mudado
+                let p = wanted_priority();
+                if p != priority1 {
+                    priority1 = p;
+                    clock.priority1.store(p, Relaxed);
+                    election.lock().unwrap().set_priority1(p, clock.local_ns());
+                }
+            }
             let is_master = election.lock().unwrap().is_master(clock.local_ns());
             if is_master != clock.master.swap(is_master, Relaxed) {
                 // Trocou de papel: o seguidor recomeca do zero na proxima vez.
@@ -254,9 +271,13 @@ fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr, instance: u8) -> Res<()> {
                 }
             }
             if !is_master {
+                tick = tick.wrapping_add(1);
                 continue;
             }
-            let Some(now) = clock.now() else { continue };
+            let Some(now) = clock.now() else {
+                tick = tick.wrapping_add(1);
+                continue;
+            };
             seq = seq.wrapping_add(1);
             let _ = sock.send_to(&ptp::build_sync(own, seq), (ptp::GROUP, ptp::EVENT_PORT));
             let _ = sock.send_to(&ptp::build_follow_up(own, seq, now), (ptp::GROUP, ptp::GENERAL_PORT));
@@ -295,7 +316,10 @@ fn spawn_nodes(shared: Arc<Shared>, clock: Arc<Clock>, iface: Ipv4Addr, id: Stri
                     faults += r.lost.load(Relaxed) + r.jumps.load(Relaxed) + r.underruns.load(Relaxed);
                 }
                 let (kbps, per_min) = meter.add(Instant::now(), t.bytes.load(Relaxed), faults);
-                own.net = aoip_core::routing::NetHealth { link_mbps: link, wifi, tx_kbps: kbps, faults: per_min };
+                own.net = aoip_core::routing::NetHealth {
+                    link_mbps: link, wifi, tx_kbps: kbps, faults: per_min,
+                    clock_p1: clock.priority1.load(Relaxed), clock_master: clock.master.load(Relaxed),
+                };
                 let _ = sender.send_to(own.encode().as_bytes(), (ANNOUNCE_GROUP, ANNOUNCE_PORT));
                 note_node(&mut shared.nodes.lock().unwrap(), own, true, Instant::now());
             }
@@ -653,7 +677,7 @@ pub fn resolve_iface(shared: &Shared, cfg: &Config) -> Res<Ipv4Addr> {
     let list = net::interfaces();
     let (chosen, notice) = choose_iface(&cfg.iface, &list);
     *shared.ifaces.lock().unwrap() = list.clone();
-    let ip = match chosen.or_else(net::guess_iface).or_else(|| list.first().map(|i| i.ip)) {
+    let ip = match chosen.or_else(|| auto_iface(net::guess_iface(), &list)) {
         Some(ip) => ip,
         None => return Err("Nenhuma rede ligada neste computador. Conecte o cabo de rede (ou o Wi-Fi) e tente de novo.".into()),
     };
@@ -702,6 +726,7 @@ pub fn start_network(
     let clock = Arc::new(Clock {
         base: Instant::now(), offset: AtomicI64::new(0), locked: AtomicBool::new(false), gmid: Mutex::new(None), master: AtomicBool::new(false),
         announcers: Mutex::new(HashMap::new()), iface, stop: AtomicBool::new(false), last_sync: AtomicI64::new(0),
+        priority1: AtomicU8::new(ptp::OBSERVER_PRIORITY1),
     });
     if selftest() {
         // Relogio local no lugar do PTP, com um identificador de grandmaster ficticio.
@@ -842,6 +867,19 @@ pub fn refresh_status(shared: &Shared, n: &Network) {
     static CALLS: AtomicU64 = AtomicU64::new(0);
     if CALLS.fetch_add(1, Relaxed) % 20 == 0 {
         refresh_ifaces(shared); // a cada ~5 s: cabo ligado ou desligado aparece no painel
+        // A placa de rede em uso sumiu (cabo solto, Wi-Fi caiu) e ha outra ligada, ou a
+        // escolhida voltou: religa a rede nela. Espera duas conferencias (~10 s) seguidas
+        // para uma piscada do Wi-Fi nao derrubar o som.
+        static MISSES: AtomicU64 = AtomicU64::new(0);
+        let saved = shared.config.lock().unwrap().iface.clone();
+        let change = iface_should_change(n.clock.iface, &saved, &shared.ifaces.lock().unwrap());
+        if !change {
+            MISSES.store(0, Relaxed);
+        } else if MISSES.fetch_add(1, Relaxed) + 1 >= 2 {
+            MISSES.store(0, Relaxed);
+            report(&format!("A placa de rede {} saiu ou mudou: religando a rede.", n.clock.iface));
+            shared.restart.store(true, Relaxed);
+        }
     }
     // Quem e o relogio mestre: IP de quem anunciou; nome pelo nome dos fluxos dele na rede
     // ou, sem fluxos, pelo nome do computador (DNS reverso / NetBIOS / mDNS).
