@@ -11,6 +11,7 @@ use aoip_core::diag::Sequence;
 use aoip_core::state::{auto_iface, auto_name, choose_iface, iface_should_change, device_of_flow, note_peaks, Config, Flow, Shared, NET_RX, RX_SLOTS};
 use aoip_core::{matrix::Matrix, ptp, resample::DriftFifo, rtp, sap, sdp::Session};
 use aoip_core::{FRAMES_PER_PACKET, MAX_FLOW_CHANNELS, RATE};
+use aoip_core::routing::clock_rival;
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering::Relaxed};
@@ -45,8 +46,35 @@ pub fn report(line: &str) {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
     let path = std::path::Path::new(&home).join("aoip-bridge-autoteste.log");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{line}");
+        let _ = writeln!(f, "{} {line}", local_time());
     }
+}
+
+/// Data e hora local ("2026-12-04 19:41:05") para o registro: sem ela nao da para saber o
+/// que aconteceu antes de um problema (o registro continua depois de reiniciar).
+fn local_time() -> String {
+    #[cfg(unix)]
+    {
+        let now = unsafe { libc::time(std::ptr::null_mut()) };
+        // SAFETY: localtime_r so escreve no `tm` daqui.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+            return String::new();
+        }
+        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: GetLocalTime so preenche a estrutura.
+        let t = unsafe {
+            let mut t = std::mem::zeroed();
+            windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+            t
+        };
+        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    }
+    #[cfg(not(any(unix, windows)))]
+    String::new()
 }
 
 /// Milissegundos desde o inicio do programa (nunca 0 depois da primeira leitura).
@@ -903,7 +931,31 @@ pub fn refresh_status(shared: &Shared, n: &Network) {
     for (d, f) in shared.rx_diag.iter().zip(&n.rx_fifos) {
         d.underruns.store(f.lock().unwrap().underruns, Relaxed);
     }
+    // Dois relogios: outra maquina tambem diz que e o relogio enquanto esta e. Espera 20 s
+    // (na troca normal de relogio os dois se dizem mestre por alguns segundos).
+    let rival = clock_rival(n.clock.iface, is_self, &shared.nodes.lock().unwrap());
+    let warn = {
+        static SINCE: Mutex<Option<(Instant, Ipv4Addr)>> = Mutex::new(None);
+        let mut since = SINCE.lock().unwrap();
+        match &rival {
+            Some((name, ip)) => {
+                let t = match *since {
+                    Some((t, old)) if old == *ip => t,
+                    _ => { *since = Some((Instant::now(), *ip)); Instant::now() }
+                };
+                (t.elapsed() >= Duration::from_secs(20)).then(|| format!(
+                    "Dois relógios na rede: este computador e {name} ({ip}). Um não está recebendo o relógio do outro \
+                     (endereço 224.0.1.129): o Wi-Fi ou o switch está barrando. O som entre eles pode picotar com o tempo. \
+                     Ligue no cabo o computador que está no Wi-Fi, ou libere esse endereço no Wi-Fi/switch."))
+            }
+            None => { *since = None; None }
+        }
+    };
     let mut st = shared.status.lock().unwrap();
+    if warn.is_some() && st.clock_warn.is_empty() {
+        report("Aviso: outra maquina tambem esta fazendo o relogio (uma nao recebe o relogio da outra).");
+    }
+    st.clock_warn = warn.unwrap_or_default();
     // Seguindo um relogio que parou de mandar medidas ha mais de 5 s: avisa (sem relogio).
     let silent = !is_self && !selftest() && n.clock.local_ns() as i64 - n.clock.last_sync.load(Relaxed) > 5_000_000_000;
     st.ptp = n.clock.locked.load(Relaxed) && !silent;

@@ -271,6 +271,8 @@ pub struct Status {
     pub iface_label: String,
     /// Aviso que nao impede o funcionamento (ex.: voltou para a rede automatica).
     pub notice: String,
+    /// Duas maquinas fazendo o relogio ao mesmo tempo (uma nao recebe o relogio da outra).
+    pub clock_warn: String,
     /// Este painel e o da placa virtual (canais, bloco e taxa escolhidos aqui).
     pub virtual_card: bool,
     /// Nome do fluxo a parte com o som do computador.

@@ -1,4 +1,4 @@
-AoIP Bridge para Mac - versao de teste 0.7.11
+AoIP Bridge para Mac - versao de teste 0.7.13
 ===========================================
 
 O que vem no pacote

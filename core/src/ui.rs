@@ -353,12 +353,12 @@ fn state_json(shared: &Shared) -> String {
     format!(
         "{{\"running\":{},\"error\":{},\"device\":{},\"iface\":{},\"ins\":{},\"outs\":{},\"ntx\":{},\"rate\":{},\"nrx\":{NET_RX},\
          \"ptp\":{},\"gm\":{},\"gmIp\":{},\"gmName\":{},\"gmSelf\":{},\"name\":{},\"autoName\":{},\"ifaceLabel\":{},\"notice\":{},\"ifaces\":[{}],\"virtual\":{},\"auxName\":{},\"nodes\":[{}],\"update\":{{\"state\":{},\"version\":{},\"page\":{},\"message\":{}}},\
-         \"txFill\":{},\"under\":{},\"over\":{},\"cardLost\":{},\"cardBack\":{},\"mode\":{},\"mon\":{},\"clockPref\":{},\
+         \"txFill\":{},\"under\":{},\"over\":{},\"cardLost\":{},\"cardBack\":{},\"mode\":{},\"mon\":{},\"clockPref\":{},\"clockWarn\":{},\
          \"cfg\":{{\"device\":{},\"iface\":{},\"name\":{},\"tx\":{},\"latency\":{},\"rate\":{},\"cardCh\":{},\"buffer\":{},\"sysAudio\":{},\"updates\":{}}},\
          \"devices\":[{}],\"flows\":[{}],\"slots\":[{}],\"active\":[{}],\"tx\":{},\"rx\":{},\"lvIn\":{},\"lvRx\":{}}}",
         st.running, json_str(&st.error), json_str(&st.device), json_str(&st.iface), st.ins, st.outs, st.net_tx, st.rate,
         st.ptp, json_str(&st.grandmaster), json_str(&st.gm_ip), json_str(&st.gm_name), st.gm_self,
-        json_str(&st.name), json_str(&st.auto_name), json_str(&st.iface_label), json_str(&st.notice), ifaces.join(","), st.virtual_card, json_str(&st.aux_name), nodes.join(","), json_str(&upd.state), json_str(&upd.version), json_str(&upd.page), json_str(&upd.message), st.tx_fill, st.underruns, st.overruns, st.card_lost_at, st.card_back_at, json_str(&st.mode), mon, json_str(crate::ptp::load_clock_pref().name()),
+        json_str(&st.name), json_str(&st.auto_name), json_str(&st.iface_label), json_str(&st.notice), ifaces.join(","), st.virtual_card, json_str(&st.aux_name), nodes.join(","), json_str(&upd.state), json_str(&upd.version), json_str(&upd.page), json_str(&upd.message), st.tx_fill, st.underruns, st.overruns, st.card_lost_at, st.card_back_at, json_str(&st.mode), mon, json_str(crate::ptp::load_clock_pref().name()), json_str(&st.clock_warn),
         json_str(&cfg.device), json_str(&cfg.iface), json_str(&cfg.name), cfg.tx_channels, cfg.latency_ms, cfg.rate, cfg.card_channels, cfg.buffer, cfg.sys_audio, cfg.check_updates,
         devices.join(","), flows.join(","), slots.join(","), active.join(","),
         points(&shared.tx.snapshot()), points(&shared.rx.snapshot()),

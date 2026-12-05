@@ -149,12 +149,69 @@ fn open_installer(dir: &Path, program: Program) -> Result<(), String> {
     }
 }
 
+/// Texto do aviso que aparece na tela quando sai uma versao nova.
+pub fn notice_text(new: &str, current: &str) -> String {
+    let how = if cfg!(windows) {
+        "O Windows vai pedir permissão de administrador: aceite. O AoIP fecha e abre de novo sozinho."
+    } else {
+        "Vai abrir o Terminal, onde o Mac pede a sua senha."
+    };
+    format!(
+        "Saiu a versão {new} do AOIP-Bridge (este computador está na {current}).\n\n\
+         Mantenha o AoIP sempre atualizado: as versões novas corrigem problemas que podem derrubar o som no culto.\n\n\
+         Antes de atualizar, feche o REAPER e outros programas de áudio. {how}\n\n\
+         Atualizar agora?"
+    )
+}
+
+const NOTICE_TITLE: &str = "AOIP-Bridge: atualização disponível";
+
+/// Mostra o aviso numa janela do sistema (por cima das outras) e espera a resposta.
+/// true = a pessoa escolheu atualizar agora.
+pub fn ask_to_update(new: &str, current: &str) -> bool {
+    let text = notice_text(new, current);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO};
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (t, c) = (wide(&text), wide(NOTICE_TITLE));
+        // SAFETY: textos terminados em zero que vivem ate o fim da chamada.
+        let r = unsafe { MessageBoxW(0, t.as_ptr(), c.as_ptr(), MB_YESNO | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND) };
+        return r == IDYES;
+    }
+    #[cfg(not(windows))]
+    {
+        // O texto vai como argumento (nada de montar AppleScript com ele dentro). Usa o icone
+        // do AoIP quando o programa esta instalado.
+        let home = std::env::var("HOME").unwrap_or_default();
+        let icon = ["/Applications", &format!("{home}/Applications")].iter()
+            .map(|d| format!("{d}/AoIP Bridge.app/Contents/Resources/icone.icns"))
+            .find(|p| Path::new(p).exists())
+            .unwrap_or_default();
+        let out = Command::new("/usr/bin/osascript")
+            .args(["-e", "on run argv", "-e",
+                "set b to {\"Depois\", \"Atualizar agora\"}",
+                "-e", "if item 3 of argv is \"\" then",
+                "-e", "display dialog (item 1 of argv) with title (item 2 of argv) buttons b default button 2 with icon note giving up after 1800",
+                "-e", "else",
+                "-e", "display dialog (item 1 of argv) with title (item 2 of argv) buttons b default button 2 with icon (POSIX file (item 3 of argv)) giving up after 1800",
+                "-e", "end if",
+                "-e", "return button returned of result", "-e", "end run"])
+            .arg(&text).arg(NOTICE_TITLE).arg(&icon)
+            .output();
+        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "Atualizar agora")
+    }
+}
+
 /// Procura atualizacoes em segundo plano (20 s depois de abrir e a cada 6 h, ou quando o
 /// painel pede) e instala quando o painel ou o icone pedem.
 pub fn spawn(shared: Arc<Shared>, program: Program) {
     std::thread::spawn(move || {
         let start = Instant::now();
         let (mut last, mut found): (Option<Instant>, Option<Available>) = (None, None);
+        // Aviso na tela uma vez por vez que o programa abre (ao ligar o computador), so pelo
+        // programa principal (a placa virtual), para nao aparecerem dois avisos.
+        let mut warned = program != Program::Virtual || std::env::var_os("AOIP_SEM_AVISO").is_some();
         loop {
             std::thread::sleep(Duration::from_millis(500));
             let enabled = shared.config.lock().unwrap().check_updates;
@@ -163,7 +220,18 @@ pub fn spawn(shared: Arc<Shared>, program: Program) {
             if asked || due {
                 last = Some(Instant::now());
                 match check(&shared) {
-                    Ok(f) => found = f,
+                    Ok(f) => {
+                        if let (Some(a), false) = (&f, warned) {
+                            warned = true;
+                            let (sh, new, cur) = (shared.clone(), a.version.clone(), current());
+                            std::thread::spawn(move || {
+                                if ask_to_update(&new, &cur) {
+                                    sh.update_install.store(true, Relaxed);
+                                }
+                            });
+                        }
+                        found = f;
+                    }
                     Err(e) => set(&shared, |u| *u = UpdateInfo { state: "error".into(), message: e, ..Default::default() }),
                 }
             }

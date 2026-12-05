@@ -342,6 +342,18 @@ pub struct SeenNode {
     pub own: bool,
 }
 
+/// Outra maquina tambem esta fazendo o relogio enquanto esta faz: sinal de que uma nao
+/// recebe o relogio da outra (o Wi-Fi ou o switch barrando o endereco do relogio,
+/// 224.0.1.129). Devolve o nome e o IP dela. Outro programa deste mesmo computador nao conta.
+pub fn clock_rival(my_ip: Ipv4Addr, i_am_master: bool, nodes: &[SeenNode]) -> Option<(String, Ipv4Addr)> {
+    if !i_am_master {
+        return None;
+    }
+    nodes.iter()
+        .find(|n| !n.own && n.info.ip != my_ip && n.info.net.clock_master)
+        .map(|n| (n.info.name.clone(), n.info.ip))
+}
+
 /// Guarda (ou atualiza) uma maquina na lista e tira as que pararam de anunciar.
 pub fn note_node(list: &mut Vec<SeenNode>, info: NodeInfo, own: bool, now: Instant) {
     list.retain(|n| n.info.id != info.id && now.duration_since(n.seen) < NODE_TIMEOUT);
@@ -486,6 +498,24 @@ mod tests {
         // anuncio de versao antiga (sem os dados de rede): fica "nao sei"
         let old = NodeInfo::parse("AOIPNODE1\nid=a\nip=10.0.0.2\n").unwrap();
         assert_eq!(old.net, NetHealth::default());
+    }
+
+    #[test]
+    fn two_clocks_are_noticed() {
+        let mk = |id: &str, ip: &str, gm: bool| NodeInfo {
+            id: id.into(), name: format!("PC {id}"), ip: ip.parse().unwrap(), control: 1, version: String::new(), virtual_card: true,
+            tx: vec![], routes: vec![], net: NetHealth { clock_master: gm, ..NetHealth::default() },
+        };
+        let t0 = Instant::now();
+        let me: Ipv4Addr = "192.168.10.82".parse().unwrap();
+        let mut list = Vec::new();
+        note_node(&mut list, mk("eu", "192.168.10.82", true), true, t0);
+        note_node(&mut list, mk("mesa", "192.168.10.82", true), false, t0); // outro programa daqui
+        note_node(&mut list, mk("stream", "192.168.10.67", false), false, t0);
+        assert_eq!(clock_rival(me, true, &list), None);
+        note_node(&mut list, mk("note", "192.168.10.68", true), false, t0);
+        assert_eq!(clock_rival(me, true, &list), Some(("PC note".into(), "192.168.10.68".parse().unwrap())));
+        assert_eq!(clock_rival(me, false, &list), None, "seguindo outro relogio: sem briga");
     }
 
     #[test]

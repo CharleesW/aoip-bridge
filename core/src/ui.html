@@ -481,6 +481,7 @@ function renderSteps() {
   const back = S.running && S.cardLost && S.cardBack >= S.cardLost && Date.now() / 1000 - S.cardBack < 1800;
   if (S.error) showAlert(S.error);
   else if (S.notice) showAlert(S.notice, 'warn');
+  else if (S.clockWarn) showAlert(S.clockWarn, 'warn');
   else if (back) showAlert(`A placa de áudio desconectou às ${hm(S.cardLost)} e voltou sozinha às ${hm(S.cardBack)}. O som foi religado sem precisar mexer.`, 'info');
   else if (S.under > 0 && S.running) showAlert(`O áudio falhou ${S.under} vez(es). Se ouvir estalos, aumente a folga em Configuração.`, 'warn');
   else showAlert('');

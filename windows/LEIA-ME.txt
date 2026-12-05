@@ -1,4 +1,4 @@
-AoIP Bridge para Windows (versao de teste 0.7.11)
+AoIP Bridge para Windows (versao de teste 0.7.13)
 ===============================================
 
 ATENCAO: versao de teste. Testada num notebook Windows com o REAPER; ainda nao com a Ui24R
