@@ -1,17 +1,26 @@
 //! Motor de rede do AoIP Bridge: relogio PTP, envio e recepcao de fluxos AES67 e as duas
 //! pontas de audio (`Capture` e `Playback`) que a "placa" alimenta. A placa pode ser uma
 //! placa de verdade (programa `aoip-bridge`, via cpal) ou o driver ASIO virtual.
+pub mod local;
+pub mod mesa;
 pub mod net;
+pub mod update;
+pub mod virtual_card;
 
-use aoip_core::state::{note_peaks, Config, Flow, Shared, NET_RX, RX_SLOTS};
+use aoip_core::diag::Sequence;
+use aoip_core::state::{auto_iface, auto_name, choose_iface, iface_should_change, device_of_flow, note_peaks, Config, Flow, Shared, NET_RX, RX_SLOTS};
 use aoip_core::{matrix::Matrix, ptp, resample::DriftFifo, rtp, sap, sdp::Session};
 use aoip_core::{FRAMES_PER_PACKET, MAX_FLOW_CHANNELS, RATE};
-use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering::Relaxed};
+use aoip_core::routing::clock_rival;
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddrV4};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error>>;
+/// Nomes dos fluxos que este programa envia (para nao aparecerem na lista de recepcao).
+type OwnFlows = Arc<Mutex<Vec<String>>>;
 pub type Fifo = Arc<Mutex<DriftFifo>>;
 
 /// Autoteste (variavel de ambiente AOIP_SELFTEST=1): sem placa com sinal, sem relogio
@@ -37,8 +46,41 @@ pub fn report(line: &str) {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
     let path = std::path::Path::new(&home).join("aoip-bridge-autoteste.log");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(f, "{line}");
+        let _ = writeln!(f, "{} {line}", local_time());
     }
+}
+
+/// Data e hora local ("2026-12-04 19:41:05") para o registro: sem ela nao da para saber o
+/// que aconteceu antes de um problema (o registro continua depois de reiniciar).
+fn local_time() -> String {
+    #[cfg(unix)]
+    {
+        let now = unsafe { libc::time(std::ptr::null_mut()) };
+        // SAFETY: localtime_r so escreve no `tm` daqui.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+            return String::new();
+        }
+        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: GetLocalTime so preenche a estrutura.
+        let t = unsafe {
+            let mut t = std::mem::zeroed();
+            windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+            t
+        };
+        format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    }
+    #[cfg(not(any(unix, windows)))]
+    String::new()
+}
+
+/// Milissegundos desde o inicio do programa (nunca 0 depois da primeira leitura).
+pub fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
 
 /// Porta RTP dos fluxos enviados. O autoteste usa outra porta porque a 5004 pode estar
@@ -67,6 +109,18 @@ pub struct Clock {
     pub gmid: Mutex<Option<[u8; 8]>>,
     /// Este computador esta gerando o relogio (nao ha outro na rede).
     pub master: AtomicBool,
+    /// De que IP veio o anuncio de cada relogio (para mostrar quem e o mestre).
+    pub announcers: Mutex<HashMap<[u8; 8], Ipv4Addr>>,
+    /// IP deste programa na rede de audio.
+    pub iface: Ipv4Addr,
+    /// Pedido para desligar a rede (todas as threads deste motor terminam em ate ~0,5 s).
+    pub stop: AtomicBool,
+    /// Ultima medida recebida do relogio seguido (relogio local, ns). O painel avisa quando
+    /// para de chegar; o audio segue com a ultima hora conhecida, sem cortar.
+    pub last_sync: AtomicI64,
+    /// Prioridade 1 deste programa para ser o relogio (menor ganha; 255 = nunca), para o
+    /// Controller mostrar quem e o relogio e quem e a reserva.
+    pub priority1: AtomicU8,
 }
 
 impl Clock {
@@ -141,18 +195,39 @@ pub fn realtime_thread_for(_period: Duration, _busy: Duration) -> bool {
 
 /// Escuta Sync/Follow_Up/Announce e mantem o relogio compartilhado. Se nao houver nenhum
 /// relogio PTPv2 na rede, este computador passa a gerar um (veja `ptp::Election`).
-fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr) -> Res<()> {
-    let own = ptp::clock_id(iface);
+fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr, instance: u8) -> Res<()> {
+    let own = ptp::clock_id(iface, instance);
     let follower = Arc::new(Mutex::new(ptp::Follower::default()));
-    let election = Arc::new(Mutex::new(ptp::Election::new(own, clock.local_ns())));
+    // Quem pode ser o relogio: a preferencia do computador (principal, reserva, automatico,
+    // nunca) e, no automatico, mesa antes de placa virtual, cabo 1000 antes de 100 e Wi-Fi por
+    // ultimo. O Monitor e AOIP_SO_OBSERVAR=1 (ex.: painel por Wi-Fi) so seguem.
+    let observer = std::env::var_os("AOIP_SO_OBSERVAR").is_some() || monitor_mode();
+    let wanted_priority = move || {
+        if observer {
+            return ptp::OBSERVER_PRIORITY1;
+        }
+        let (link, wifi) = net::link_info(iface);
+        ptp::clock_priority(ptp::load_clock_pref(), instance == 0, link, wifi)
+    };
+    let priority1 = wanted_priority();
+    clock.priority1.store(priority1, Relaxed);
+    let election = Arc::new(Mutex::new(ptp::Election::new(own, priority1, clock.local_ns())));
     for port in [ptp::EVENT_PORT, ptp::GENERAL_PORT] {
         let sock = net::listener(ptp::GROUP, port, iface)
             .map_err(|e| format!("Nao consegui abrir a porta {port} do relogio PTP ({e}). Outro programa de audio em rede pode estar usando."))?;
+        sock.set_read_timeout(Some(Duration::from_millis(500)))?; // para notar o pedido de desligar
         let (clock, follower, election) = (clock.clone(), follower.clone(), election.clone());
         std::thread::spawn(move || {
             realtime_thread(); // o carimbo de chegada e tirado aqui: atraso vira erro de relogio
             let mut buf = [0u8; 512];
-            while let Ok((n, _)) = sock.recv_from(&mut buf) {
+            let mut keep = net::Keepalive::new(ptp::GROUP, iface);
+            while !clock.stop.load(Relaxed) {
+                keep.tick(&sock);
+                let (n, from) = match sock.recv_from(&mut buf) {
+                    Ok(x) => x,
+                    Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+                    Err(_) => break,
+                };
                 let local = clock.local_ns();
                 let pkt = &buf[..n];
                 let Some((domain, msg)) = ptp::parse(pkt) else { continue };
@@ -161,14 +236,28 @@ fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr) -> Res<()> {
                 }
                 if let Some((p1, gm)) = ptp::announce_rank(pkt) {
                     election.lock().unwrap().on_announce(p1, gm, local);
+                    if let IpAddr::V4(ip) = from.ip() {
+                        clock.announcers.lock().unwrap().insert(gm, ip);
+                    }
                 }
                 if clock.master.load(Relaxed) {
                     continue; // enquanto geramos o relogio, nao seguimos ninguem
+                }
+                // Segue so o melhor relogio que esta anunciando (com dois na rede, misturar os
+                // dois daria saltos de hora). Sem anuncio ainda, espera.
+                let best = election.lock().unwrap().best_gm(local);
+                let from_best = match msg {
+                    ptp::Msg::Announce { gmid } => Some(gmid) == best,
+                    _ => best.is_some() && ptp::source_id(pkt) == best,
+                };
+                if !from_best {
+                    continue;
                 }
                 let mut f = follower.lock().unwrap();
                 if let Some(off) = f.on_msg(msg, local) {
                     clock.offset.store(off as i64, Relaxed);
                     clock.locked.store(true, Relaxed);
+                    clock.last_sync.store(local as i64, Relaxed);
                 }
                 if f.gmid.is_some() {
                     *clock.gmid.lock().unwrap() = f.gmid;
@@ -182,8 +271,18 @@ fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr) -> Res<()> {
     std::thread::spawn(move || {
         realtime_thread();
         let (mut seq, mut tick) = (0u16, 0u32);
-        loop {
+        let mut priority1 = priority1;
+        while !clock.stop.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(125));
+            if tick % 24 == 0 {
+                // a cada ~3 s: a preferencia ou a rede (cabo/Wi-Fi) podem ter mudado
+                let p = wanted_priority();
+                if p != priority1 {
+                    priority1 = p;
+                    clock.priority1.store(p, Relaxed);
+                    election.lock().unwrap().set_priority1(p, clock.local_ns());
+                }
+            }
             let is_master = election.lock().unwrap().is_master(clock.local_ns());
             if is_master != clock.master.swap(is_master, Relaxed) {
                 // Trocou de papel: o seguidor recomeca do zero na proxima vez.
@@ -200,16 +299,99 @@ fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr) -> Res<()> {
                 }
             }
             if !is_master {
+                tick = tick.wrapping_add(1);
                 continue;
             }
-            let Some(now) = clock.now() else { continue };
+            let Some(now) = clock.now() else {
+                tick = tick.wrapping_add(1);
+                continue;
+            };
             seq = seq.wrapping_add(1);
             let _ = sock.send_to(&ptp::build_sync(own, seq), (ptp::GROUP, ptp::EVENT_PORT));
             let _ = sock.send_to(&ptp::build_follow_up(own, seq, now), (ptp::GROUP, ptp::GENERAL_PORT));
             if tick % 8 == 0 {
-                let _ = sock.send_to(&ptp::build_announce(own, (tick / 8) as u16, now), (ptp::GROUP, ptp::GENERAL_PORT));
+                let _ = sock.send_to(&ptp::build_announce(own, (tick / 8) as u16, now, priority1), (ptp::GROUP, ptp::GENERAL_PORT));
             }
             tick = tick.wrapping_add(1);
+        }
+    });
+    Ok(())
+}
+
+/// Controller: anuncia esta maquina a rede uma vez por segundo e guarda as outras que se
+/// anunciam (para o painel mostrar todas e rotear entre elas).
+/// `announce` falso (Monitor): so escuta as outras maquinas, para mostrar os nomes dos canais,
+/// sem aparecer no Controller.
+fn spawn_nodes(shared: Arc<Shared>, clock: Arc<Clock>, iface: Ipv4Addr, id: String, control: u16, announce: bool) -> Res<()> {
+    use aoip_core::routing::{note_node, NodeInfo, ANNOUNCE_GROUP, ANNOUNCE_PORT};
+    let sender = net::sender(iface, selftest())?;
+    let sock = net::listener(ANNOUNCE_GROUP, ANNOUNCE_PORT, iface)?;
+    sock.set_read_timeout(Some(Duration::from_millis(250)))?;
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 16 * 1024];
+        let mut last = None::<Instant>;
+        let mut keep = net::Keepalive::new(ANNOUNCE_GROUP, iface);
+        let mut meter = aoip_core::routing::NetMeter::new();
+        while !clock.stop.load(Relaxed) {
+            if announce && last.map_or(true, |t| t.elapsed() >= Duration::from_secs(1)) {
+                last = Some(Instant::now());
+                let mut own = NodeInfo::from_shared(&shared, id.clone(), iface, control);
+                // Saude da rede desta maquina: placa de rede, trafego e falhas do ultimo minuto.
+                let (link, wifi) = net::link_info(iface);
+                let t = &shared.tx_diag;
+                let mut faults = t.jumps.load(Relaxed) + t.errors.load(Relaxed) + shared.status.lock().unwrap().underruns;
+                for r in &shared.rx_diag {
+                    faults += r.lost.load(Relaxed) + r.jumps.load(Relaxed) + r.underruns.load(Relaxed);
+                }
+                let (kbps, per_min) = meter.add(Instant::now(), t.bytes.load(Relaxed), faults);
+                own.net = aoip_core::routing::NetHealth {
+                    link_mbps: link, wifi, tx_kbps: kbps, faults: per_min,
+                    clock_p1: clock.priority1.load(Relaxed), clock_master: clock.master.load(Relaxed),
+                };
+                let _ = sender.send_to(own.encode().as_bytes(), (ANNOUNCE_GROUP, ANNOUNCE_PORT));
+                note_node(&mut shared.nodes.lock().unwrap(), own, true, Instant::now());
+            }
+            keep.tick(&sock);
+            if let Ok((n, _)) = sock.recv_from(&mut buf) {
+                if let Some(info) = std::str::from_utf8(&buf[..n]).ok().and_then(NodeInfo::parse) {
+                    if info.id != id {
+                        note_node(&mut shared.nodes.lock().unwrap(), info, false, Instant::now());
+                    }
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Controller: atende os comandos de roteamento que outros paineis mandam para esta maquina
+/// ("ligue sua entrada 3 no canal 2 do fluxo X", "renomeie seu canal 5"). So da rede local.
+fn spawn_control(shared: Arc<Shared>, clock: Arc<Clock>, port: u16) -> Res<()> {
+    let listener = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
+        .map_err(|e| format!("Nao consegui abrir a porta {port} do Controller ({e})."))?;
+    listener.set_nonblocking(true)?;
+    std::thread::spawn(move || {
+        while !clock.stop.load(Relaxed) {
+            let Ok((conn, peer)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            let local = match peer.ip() {
+                IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+                IpAddr::V6(ip) => ip.is_loopback(),
+            };
+            let shared = shared.clone();
+            std::thread::spawn(move || {
+                use std::io::{BufRead, BufReader, Write};
+                let _ = conn.set_nonblocking(false);
+                let _ = conn.set_read_timeout(Some(Duration::from_secs(3)));
+                let mut line = String::new();
+                if BufReader::new(&conn).read_line(&mut line).is_err() {
+                    return;
+                }
+                let reply = if local { aoip_core::routing::handle_command(&shared, &line) } else { "ERR so aceito comandos da rede local".into() };
+                let _ = (&conn).write_all(format!("{reply}\n").as_bytes());
+            });
         }
     });
     Ok(())
@@ -222,8 +404,13 @@ struct TxFlow {
 }
 
 /// Empacota 1 ms de audio por vez, no ritmo do relogio PTP, e anuncia via SAP.
-fn spawn_tx(clock: Arc<Clock>, fifo: Fifo, mut flows: Vec<TxFlow>, iface: Ipv4Addr) -> Res<()> {
+fn spawn_tx(shared: Arc<Shared>, clock: Arc<Clock>, fifo: Fifo, mut flows: Vec<TxFlow>, iface: Ipv4Addr, ssrc_salt: u32, fed: Option<Arc<AtomicU64>>) -> Res<()> {
     let sock = net::sender(iface, selftest())?;
+    // Um soquete "conectado" por fluxo: o sistema resolve o destino uma vez so, e nao a cada
+    // pacote (no Windows, com antivirus e firewall, isso barateia muito cada envio).
+    let outs: Vec<std::net::UdpSocket> = flows.iter()
+        .map(|f| net::sender(iface, selftest()).and_then(|s| s.connect(f.dest).map(|_| s)))
+        .collect::<std::io::Result<_>>()?;
     let ch = fifo.lock().unwrap().channels();
     std::thread::spawn(move || {
         let ns_per_pkt = FRAMES_PER_PACKET as u128 * 1_000_000_000 / RATE as u128;
@@ -231,14 +418,16 @@ fn spawn_tx(clock: Arc<Clock>, fifo: Fifo, mut flows: Vec<TxFlow>, iface: Ipv4Ad
         let mut part = Vec::new();
         let mut pkt = Vec::new();
         let (mut seq, mut next, mut last_sap) = (0u16, 0u128, None::<Instant>);
-        let ssrc = u32::from(iface) ^ 0x4145_5336;
+        let ssrc = u32::from(iface) ^ 0x4145_5336 ^ ssrc_salt;
         if !realtime_thread() {
             eprintln!("aviso: sem prioridade de tempo real no envio; pode haver falhas no audio.");
         }
         let mut woke = Instant::now();
-        loop {
+        while !clock.stop.load(Relaxed) {
             std::thread::sleep(Duration::from_micros(250));
-            TX_GAP_US.fetch_max(woke.elapsed().as_micros() as u64, Relaxed);
+            let slept = woke.elapsed().as_micros() as u64;
+            TX_GAP_US.fetch_max(slept, Relaxed);
+            shared.tx_diag.wake_us_max.fetch_max(slept, Relaxed);
             woke = Instant::now();
             let gmid = *clock.gmid.lock().unwrap();
             let (Some(now), Some(gmid)) = (clock.now(), gmid) else { continue };
@@ -252,72 +441,119 @@ fn spawn_tx(clock: Arc<Clock>, fifo: Fifo, mut flows: Vec<TxFlow>, iface: Ipv4Ad
                 }
             }
 
+            // Placa virtual sem nenhum programa de audio: nao enche a rede de silencio. Os
+            // anuncios continuam, e o envio volta no primeiro bloco que chegar.
+            if let Some(fed) = &fed {
+                let idle = aoip_core::diag::is_idle(fed.load(Relaxed), now_ms());
+                shared.tx_diag.idle.store(idle, Relaxed);
+                if idle {
+                    next = 0;
+                    continue;
+                }
+            }
+
             // Fora de sincronia (inicio, ou o relogio deu um salto): realinha.
             if next == 0 || now + 100_000_000 < next || now > next + 100_000_000 {
+                if next != 0 {
+                    shared.tx_diag.jumps.fetch_add(1, Relaxed);
+                }
                 next = now / ns_per_pkt * ns_per_pkt + ns_per_pkt;
             }
+            shared.tx_diag.lag_us_max.fetch_max((now.saturating_sub(next) / 1000) as u64, Relaxed);
             TX_BURST.fetch_max(((now.saturating_sub(next)) / ns_per_pkt) as u64 + 1, Relaxed);
             while next <= now {
                 fifo.lock().unwrap().pull(&mut block);
                 let ts = rtp::timestamp_from_ptp(next, RATE);
-                for f in &flows {
+                let t0 = Instant::now();
+                let (mut count, mut bytes) = (0u64, 0u64);
+                for (f, out) in flows.iter().zip(&outs) {
                     let n = f.session.channels as usize;
                     part.clear();
                     for frame in block.chunks_exact(ch) {
                         part.extend_from_slice(&frame[f.first_ch..f.first_ch + n]);
                     }
                     rtp::build(&mut pkt, f.session.pt, seq, ts, ssrc, &part);
-                    let _ = sock.send_to(&pkt, f.dest);
+                    match out.send(&pkt) {
+                        Ok(n) => (count, bytes) = (count + 1, bytes + n as u64),
+                        Err(_) => { shared.tx_diag.errors.fetch_add(1, Relaxed); }
+                    }
                 }
+                shared.tx_diag.sent(t0.elapsed().as_micros() as u64, count, bytes);
                 TX_PKTS.fetch_add(1, Relaxed);
                 seq = seq.wrapping_add(1);
                 next += ns_per_pkt;
             }
+        }
+        // Desligando: avisa a rede que os fluxos acabaram (somem das listas dos outros na hora).
+        for f in &flows {
+            let msg = sap::build(true, f.session.session_id as u16, iface, &f.session.to_sdp());
+            let _ = sock.send_to(&msg, (sap::GROUP, sap::PORT));
         }
     });
     Ok(())
 }
 
 /// Descobre fluxos via SAP e mantem as assinaturas escolhidas no painel.
-fn spawn_rx(shared: Arc<Shared>, fifos: Vec<Fifo>, iface: Ipv4Addr) -> Res<()> {
+fn spawn_rx(shared: Arc<Shared>, fifos: Vec<Fifo>, iface: Ipv4Addr, clock: Arc<Clock>, own: OwnFlows) -> Res<()> {
     let sock = net::listener(sap::GROUP, sap::PORT, iface)?;
     sock.set_read_timeout(Some(Duration::from_millis(500)))?;
     std::thread::spawn(move || {
         let mut buf = [0u8; 2048];
-        let mut known: Vec<Session> = Vec::new();
-        let mut running: Vec<Option<(String, Arc<AtomicBool>)>> = (0..RX_SLOTS).map(|_| None).collect();
+        // Comeca pelos fluxos ja vistos antes de religar; o proximo anuncio confirma ou troca.
+        let mut known: Vec<(Session, Instant)> = {
+            let mine = own.lock().unwrap().clone();
+            shared.remembered.lock().unwrap().iter().filter(|s| selftest() || !mine.contains(&s.name)).map(|s| (s.clone(), Instant::now())).collect()
+        };
+        let mut running: Vec<Option<(Session, Arc<AtomicBool>)>> = (0..RX_SLOTS).map(|_| None).collect();
         let usable = |s: &Session| s.rate == RATE && (s.bits == 24 || s.bits == 16);
+        let mut keep = net::Keepalive::new(sap::GROUP, iface);
         loop {
+            if clock.stop.load(Relaxed) {
+                for (_, stop) in running.iter_mut().filter_map(Option::take) {
+                    stop.store(true, Relaxed);
+                }
+                *shared.slot_active.lock().unwrap() = vec![false; RX_SLOTS];
+                return;
+            }
+            keep.tick(&sock);
             if let Ok((n, _)) = sock.recv_from(&mut buf) {
                 if let Some((ann, s)) = sap::parse(&buf[..n]).and_then(|a| Session::parse(a.sdp).map(|s| (a, s))) {
-                    if ann.origin != iface || selftest() {
-                        known.retain(|k| k.name != s.name);
+                    // Os fluxos deste programa nao aparecem na lista; os de outro programa no
+                    // mesmo computador aparecem (dá para receber a mesa na placa virtual).
+                    if !own.lock().unwrap().contains(&s.name) || selftest() {
+                        known.retain(|(k, _)| k.name != s.name);
                         if !ann.delete {
-                            known.push(s);
+                            known.push((s, Instant::now()));
                         }
-                        known.sort_by(|a, b| a.name.cmp(&b.name));
-                        *shared.flows.lock().unwrap() = known.iter()
-                            .map(|k| Flow { name: k.name.clone(), addr: format!("{}:{}", k.group, k.port), channels: k.channels, compatible: usable(k) })
-                            .collect();
+                        known.sort_by(|a, b| a.0.name.cmp(&b.0.name));
                     }
                 }
             }
+            // Quem parou de se anunciar ha mais de 150 s some da lista (nao fica nome velho).
+            known.retain(|(_, seen)| seen.elapsed() < Duration::from_secs(150));
+            *shared.remembered.lock().unwrap() = known.iter().map(|(k, _)| k.clone()).collect();
+            *shared.flows.lock().unwrap() = known.iter()
+                .map(|(k, _)| Flow { name: k.name.clone(), addr: format!("{}:{}", k.group, k.port), channels: k.channels, origin: k.origin.to_string(), compatible: usable(k) })
+                .collect();
             let want = shared.config.lock().unwrap().rx.clone();
             for slot in 0..RX_SLOTS {
-                let current = running[slot].as_ref().map(|r| r.0.clone()).unwrap_or_default();
-                if current != want[slot] {
+                // Mudou a escolha, ou quem envia trocou de endereco ou de formato: recomeca.
+                let keep_it = running[slot].as_ref().is_some_and(|(s, _)| {
+                    s.name == want[slot] && known.iter().all(|(k, _)| k.name != s.name || (k.group, k.port, k.origin, k.pt, k.channels, k.bits) == (s.group, s.port, s.origin, s.pt, s.channels, s.bits))
+                });
+                if !keep_it {
                     if let Some((_, stop)) = running[slot].take() {
                         stop.store(true, Relaxed);
                     }
                 }
                 if running[slot].is_none() && !want[slot].is_empty() {
-                    if let Some(s) = known.iter().find(|k| k.name == want[slot] && usable(k)) {
+                    if let Some((s, _)) = known.iter().find(|(k, _)| k.name == want[slot] && usable(k)) {
                         match net::listener(s.group, s.port, iface) {
                             Ok(sock) => {
                                 let stop = Arc::new(AtomicBool::new(false));
-                                running[slot] = Some((s.name.clone(), stop.clone()));
-                                let (s, fifo) = (s.clone(), fifos[slot].clone());
-                                std::thread::spawn(move || receive_flow(s, sock, fifo, stop));
+                                running[slot] = Some((s.clone(), stop.clone()));
+                                let (s, fifo, shared) = (s.clone(), fifos[slot].clone(), shared.clone());
+                                std::thread::spawn(move || receive_flow(shared, slot, s, sock, fifo, stop, iface));
                             }
                             Err(e) => {
                                 // Tenta de novo na proxima volta; o painel mostra o motivo.
@@ -336,7 +572,10 @@ fn spawn_rx(shared: Arc<Shared>, fifos: Vec<Fifo>, iface: Ipv4Addr) -> Res<()> {
     Ok(())
 }
 
-fn receive_flow(s: Session, sock: std::net::UdpSocket, fifo: Fifo, stop: Arc<AtomicBool>) {
+fn receive_flow(shared: Arc<Shared>, slot: usize, s: Session, sock: std::net::UdpSocket, fifo: Fifo, stop: Arc<AtomicBool>, iface: Ipv4Addr) {
+    let diag = &shared.rx_diag[slot];
+    let mut order = Sequence::default();
+    let mut last_packet: Option<Instant> = None;
     let _ = sock.set_read_timeout(Some(Duration::from_millis(300)));
     let (src_ch, dst_ch) = (s.channels as usize, MAX_FLOW_CHANNELS);
     let mut buf = [0u8; 2048];
@@ -344,7 +583,9 @@ fn receive_flow(s: Session, sock: std::net::UdpSocket, fifo: Fifo, stop: Arc<Ato
     // Mesma razao do envio: sem prioridade a thread acorda atrasada e os pacotes chegam em rajadas.
     realtime_thread();
     let mut last = Instant::now();
+    let mut keep = net::Keepalive::new(s.group, iface);
     while !stop.load(Relaxed) {
+        keep.tick(&sock);
         let Ok((n, from)) = sock.recv_from(&mut buf) else { last = Instant::now(); continue };
         RX_GAP_US.fetch_max(last.elapsed().as_micros() as u64, Relaxed);
         last = Instant::now();
@@ -358,6 +599,18 @@ fn receive_flow(s: Session, sock: std::net::UdpSocket, fifo: Fifo, stop: Arc<Ato
         }
         samples.clear();
         rtp::decode(p.payload, s.bits, &mut samples);
+        if last_packet.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) {
+            (last_packet, order) = (None, Sequence::default()); // pausa longa: nao e perda
+        }
+        let (lost, jumped) = order.check(p.seq, p.ts, (samples.len() / src_ch.max(1)) as u32);
+        diag.packets.fetch_add(1, Relaxed);
+        diag.lost.fetch_add(lost, Relaxed);
+        diag.jumps.fetch_add(jumped as u64, Relaxed);
+        if let Some(t) = last_packet {
+            diag.gap_us_max.fetch_max(t.elapsed().as_micros() as u64, Relaxed);
+        }
+        last_packet = Some(Instant::now());
+        diag.last_ms.store(now_ms(), Relaxed);
         // Cada fluxo ocupa sempre 8 canais na fila (os que sobram ficam mudos).
         wide.clear();
         for frame in samples.chunks_exact(src_ch) {
@@ -379,14 +632,100 @@ pub struct Network {
     pub tx_fifo: Fifo,
     pub rx_fifos: Vec<Fifo>,
     pub net_tx: usize,
+    /// Nome deste programa na rede.
+    pub name: String,
+    /// Base do nome do fluxo do som do computador: o nome escolhido, ou o do computador.
+    aux_base: String,
+    group_base: u32,
+    flow_base: u32,
+    own: OwnFlows,
+    shared: Arc<Shared>,
 }
 
-/// IP da rede de audio: o da configuracao ou um palpite.
-pub fn resolve_iface(cfg: &Config) -> Res<Ipv4Addr> {
-    match cfg.iface.parse() {
-        Ok(ip) => Ok(ip),
-        Err(_) => Ok(net::guess_iface().ok_or("Nao encontrei a rede. Informe o IP deste computador em Configuracao.")?),
+/// Nome do fluxo a parte com o som do computador.
+pub fn aux_flow_name(name: &str) -> String {
+    format!("{name} - Saida de Audio")
+}
+
+impl Network {
+    /// Desliga a rede deste motor: param o relogio, o envio, a recepcao e os anuncios, e as
+    /// portas sao soltas. Usado para aplicar uma configuracao nova sem fechar o programa.
+    pub fn shutdown(&self) {
+        self.clock.stop.store(true, Relaxed);
     }
+
+    /// Liga um fluxo a parte, fora da matriz, com o som do computador ("NOME - Saida de
+    /// Audio", 2 canais). `ch` e `rate`: formato de quem entrega o som (mais de 2 canais sao
+    /// somados em 2). O fluxo para junto com a rede.
+    pub fn start_aux(&self, ch: usize, rate: u32) -> Res<Capture> {
+        let ch = ch.max(1);
+        let iface = self.clock.iface;
+        let name = aux_flow_name(&self.aux_base);
+        let group = Ipv4Addr::from(self.group_base + MAX_FLOW_CHANNELS as u32); // depois dos 8 fluxos possiveis
+        let flow = TxFlow {
+            dest: SocketAddrV4::new(group, tx_port()),
+            first_ch: 0,
+            session: Session {
+                name: name.clone(), origin: iface, session_id: (u32::from(iface) as u64) << 8 | (self.flow_base as u64 + 8),
+                group, port: tx_port(), pt: 97, channels: 2, rate: RATE, bits: 24, refclk: None,
+            },
+        };
+        let target = 8 * rate as usize / 1000; // 8 ms de folga: o som do computador nao e critico
+        let fifo: Fifo = Arc::new(Mutex::new(DriftFifo::with_ratio(2, target, rate as f64 / RATE as f64)));
+        self.own.lock().unwrap().push(name);
+        spawn_tx(self.shared.clone(), self.clock.clone(), fifo.clone(), vec![flow], iface, 0x5A5A_0000, None)?;
+        let mut stereo: Vec<f32> = Vec::new();
+        Ok(Box::new(move |input: &[f32]| {
+            let frames = input.len() / ch;
+            stereo.clear();
+            for frame in input.chunks_exact(ch) {
+                let (l, r) = match ch {
+                    1 => (frame[0], frame[0]),
+                    _ => (frame[0], frame[1]),
+                };
+                stereo.push(l);
+                stereo.push(r);
+            }
+            let mut f = fifo.lock().unwrap();
+            f.note_block(frames);
+            f.push(&stereo);
+        }))
+    }
+}
+
+/// Atualiza a lista de placas de rede que o painel oferece.
+pub fn refresh_ifaces(shared: &Shared) {
+    *shared.ifaces.lock().unwrap() = net::interfaces();
+}
+
+/// IP da rede de audio, pela placa de rede escolhida em Configuracao. O IP e lido na hora,
+/// entao muda sozinho de uma rede para outra. Se o que foi salvo nao existe mais (o IP de
+/// outra rede, ou a placa desligada), usa a rede automatica e deixa um aviso no painel.
+pub fn resolve_iface(shared: &Shared, cfg: &Config) -> Res<Ipv4Addr> {
+    let list = net::interfaces();
+    let (chosen, notice) = choose_iface(&cfg.iface, &list);
+    *shared.ifaces.lock().unwrap() = list.clone();
+    let ip = match chosen.or_else(|| auto_iface(net::guess_iface(), &list)) {
+        Some(ip) => ip,
+        None => return Err("Nenhuma rede ligada neste computador. Conecte o cabo de rede (ou o Wi-Fi) e tente de novo.".into()),
+    };
+    let label = list.iter().find(|i| i.ip == ip).map(|i| i.label.clone()).unwrap_or_default();
+    let mut st = shared.status.lock().unwrap();
+    st.notice = notice.unwrap_or_default();
+    st.iface_label = label;
+    Ok(ip)
+}
+
+/// Modo Monitor: este processo so escuta (nao envia fluxos, nao aparece no Controller e so
+/// segue o relogio). Ligado uma vez, no inicio, pelo programa da mesa aberto com --monitor.
+static MONITOR: AtomicBool = AtomicBool::new(false);
+
+pub fn set_monitor_mode() {
+    MONITOR.store(true, Relaxed);
+}
+
+pub fn monitor_mode() -> bool {
+    MONITOR.load(Relaxed)
 }
 
 /// Liga a rede para uma placa com `dev_ins` entradas e `dev_outs` saidas em `dev_rate` Hz.
@@ -395,7 +734,16 @@ pub fn resolve_iface(cfg: &Config) -> Res<Ipv4Addr> {
 pub fn start_network(
     shared: &Arc<Shared>, cfg: &Config, iface: Ipv4Addr, dev_ins: usize, dev_outs: usize, dev_rate: u32, flow_base: u32,
 ) -> Res<(Network, Capture, Playback)> {
-    let net_tx = if cfg.tx_channels == 0 { dev_ins } else { cfg.tx_channels }.clamp(1, 64);
+    let monitor = monitor_mode();
+    let net_tx = if monitor { 0 } else { if cfg.tx_channels == 0 { dev_ins } else { cfg.tx_channels }.clamp(1, 64) };
+    // Nome na rede: o escolhido, ou o nome do computador ("PC-IGREJA"); a placa virtual
+    // ganha " Virtual" para nao se confundir com o AoIP Bridge do mesmo computador.
+    let auto = auto_name(&net::computer_name(), if monitor { " Monitor" } else if flow_base == 0 { "" } else { " Virtual" });
+    let name = cfg.flow_name(&auto);
+    {
+        let mut st = shared.status.lock().unwrap();
+        (st.name, st.auto_name) = (name.clone(), auto);
+    }
     let target = cfg.latency_ms.max(1) * RATE as usize / 1000;
     let tx_target = cfg.latency_ms.max(1) * dev_rate as usize / 1000; // em quadros da placa
     shared.status.lock().unwrap().iface = iface.to_string();
@@ -405,6 +753,8 @@ pub fn start_network(
 
     let clock = Arc::new(Clock {
         base: Instant::now(), offset: AtomicI64::new(0), locked: AtomicBool::new(false), gmid: Mutex::new(None), master: AtomicBool::new(false),
+        announcers: Mutex::new(HashMap::new()), iface, stop: AtomicBool::new(false), last_sync: AtomicI64::new(0),
+        priority1: AtomicU8::new(ptp::OBSERVER_PRIORITY1),
     });
     if selftest() {
         // Relogio local no lugar do PTP, com um identificador de grandmaster ficticio.
@@ -413,7 +763,7 @@ pub fn start_network(
         *clock.gmid.lock().unwrap() = Some([0x02, 0, 0, 0xFF, 0xFE, 0, 0, 0x01]);
         clock.locked.store(true, Relaxed);
     } else {
-        spawn_ptp(clock.clone(), iface)?;
+        spawn_ptp(clock.clone(), iface, if monitor { 2 } else if flow_base == 0 { 0 } else { 1 })?;
     }
 
     // Fluxos TX: ate 8 canais cada, em enderecos multicast consecutivos (239.69.x.y).
@@ -427,7 +777,7 @@ pub fn start_network(
                 dest: SocketAddrV4::new(group, tx_port()),
                 first_ch,
                 session: Session {
-                    name: format!("{} : {}", cfg.name, k + 1), origin: iface,
+                    name: format!("{} : {}", name, k + 1), origin: iface,
                     session_id: (u32::from(iface) as u64) << 8 | (flow_base as u64 + k as u64), group, port: tx_port(), pt: 97,
                     channels: (net_tx - first_ch).min(MAX_FLOW_CHANNELS) as u8, rate: RATE, bits: 24, refclk: None,
                 },
@@ -439,8 +789,25 @@ pub fn start_network(
     let rx_fifos: Vec<Fifo> = (0..RX_SLOTS)
         .map(|_| Arc::new(Mutex::new(DriftFifo::with_ratio(MAX_FLOW_CHANNELS, target, RATE as f64 / dev_rate as f64))))
         .collect();
-    spawn_tx(clock.clone(), tx_fifo.clone(), flows, iface)?;
-    spawn_rx(shared.clone(), rx_fifos.clone(), iface)?;
+    let own: OwnFlows = Arc::new(Mutex::new(flows.iter().map(|f| f.session.name.clone()).collect()));
+    // So a placa virtual (pode ficar horas sem programa de audio); a de verdade toca sempre.
+    let fed = Arc::new(AtomicU64::new(0));
+    shared.tx_diag.idle.store(false, Relaxed);
+    if !monitor {
+        spawn_tx(shared.clone(), clock.clone(), tx_fifo.clone(), flows, iface, 0, (flow_base != 0).then(|| fed.clone()))?;
+    }
+    spawn_rx(shared.clone(), rx_fifos.clone(), iface, clock.clone(), own.clone())?;
+    // Controller: o AoIP Bridge usa a porta 8791 e a placa virtual a 8792 (podem estar no
+    // mesmo computador). Sem a porta de comandos o resto funciona; o painel avisa.
+    let instance = if flow_base == 0 { 0u16 } else { 1 };
+    let control = aoip_core::routing::CONTROL_PORT + instance;
+    if monitor {
+        // so escuta: sem porta de comandos
+    } else if let Err(e) = spawn_control(shared.clone(), clock.clone(), control) {
+        shared.status.lock().unwrap().notice = e.to_string();
+    }
+    let node_id = if monitor { format!("{iface}/2") } else { format!("{iface}/{instance}") };
+    spawn_nodes(shared.clone(), clock.clone(), iface, node_id, control, !monitor)?;
 
     // Entrada da placa -> matriz TX -> fila de rede.
     let (sh, fifo) = (shared.clone(), tx_fifo.clone());
@@ -478,9 +845,12 @@ pub fn start_network(
         note_peaks(&sh.in_peak, input, dev_ins);
         mixed.resize(input.len() / dev_ins * net_tx, 0.0);
         matrix.process(input, &mut mixed);
-        let mut f = fifo.lock().unwrap();
-        f.note_block(input.len() / dev_ins);
-        f.push(&mixed);
+        {
+            let mut f = fifo.lock().unwrap();
+            f.note_block(input.len() / dev_ins);
+            f.push(&mixed);
+        }
+        fed.store(now_ms(), Relaxed);
     };
     // Filas de rede -> matriz RX -> saida da placa.
     let (sh, fifos) = (shared.clone(), rx_fifos.clone());
@@ -514,19 +884,88 @@ pub fn start_network(
         matrix.process(&net, output);
     };
 
-    Ok((Network { clock, tx_fifo, rx_fifos, net_tx }, Box::new(capture), Box::new(playback)))
+    let aux_base = if cfg.name.trim().is_empty() { auto_name(&net::computer_name(), "") } else { name.clone() };
+    shared.status.lock().unwrap().aux_name = aux_flow_name(&aux_base);
+    let network = Network { clock, tx_fifo, rx_fifos, net_tx, name, aux_base, group_base: base, flow_base, own, shared: shared.clone() };
+    Ok((network, Box::new(capture), Box::new(playback)))
 }
 
 /// Atualiza no estado compartilhado o que o painel mostra sobre relogio e fila.
 pub fn refresh_status(shared: &Shared, n: &Network) {
-    let mut st = shared.status.lock().unwrap();
-    st.ptp = n.clock.locked.load(Relaxed);
-    if let Some(g) = *n.clock.gmid.lock().unwrap() {
-        st.grandmaster = g.iter().map(|b| format!("{b:02X}")).collect();
-        if n.clock.master.load(Relaxed) {
-            st.grandmaster.push_str(" (este computador esta gerando o relogio)");
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    if CALLS.fetch_add(1, Relaxed) % 20 == 0 {
+        refresh_ifaces(shared); // a cada ~5 s: cabo ligado ou desligado aparece no painel
+        // A placa de rede em uso sumiu (cabo solto, Wi-Fi caiu) e ha outra ligada, ou a
+        // escolhida voltou: religa a rede nela. Espera duas conferencias (~10 s) seguidas
+        // para uma piscada do Wi-Fi nao derrubar o som.
+        static MISSES: AtomicU64 = AtomicU64::new(0);
+        let saved = shared.config.lock().unwrap().iface.clone();
+        let change = iface_should_change(n.clock.iface, &saved, &shared.ifaces.lock().unwrap());
+        if !change {
+            MISSES.store(0, Relaxed);
+        } else if MISSES.fetch_add(1, Relaxed) + 1 >= 2 {
+            MISSES.store(0, Relaxed);
+            report(&format!("A placa de rede {} saiu ou mudou: religando a rede.", n.clock.iface));
+            shared.restart.store(true, Relaxed);
         }
     }
+    // Quem e o relogio mestre: IP de quem anunciou; nome pelo nome dos fluxos dele na rede
+    // ou, sem fluxos, pelo nome do computador (DNS reverso / NetBIOS / mDNS).
+    let gmid = *n.clock.gmid.lock().unwrap();
+    let is_self = n.clock.master.load(Relaxed);
+    let gm_ip = match gmid {
+        _ if is_self => Some(n.clock.iface),
+        Some(g) => n.clock.announcers.lock().unwrap().get(&g).copied(),
+        None => None,
+    };
+    let gm_name = match gm_ip {
+        _ if is_self => shared.status.lock().unwrap().name.clone(),
+        Some(ip) => {
+            let from_flows = shared.flows.lock().unwrap().iter()
+                .find(|f| f.origin == ip.to_string())
+                .map(|f| device_of_flow(&f.name).to_string());
+            from_flows.or_else(|| net::name_of(ip)).unwrap_or_default()
+        }
+        None => String::new(),
+    };
+    for (d, f) in shared.rx_diag.iter().zip(&n.rx_fifos) {
+        d.underruns.store(f.lock().unwrap().underruns, Relaxed);
+    }
+    // Dois relogios: outra maquina tambem diz que e o relogio enquanto esta e. Espera 20 s
+    // (na troca normal de relogio os dois se dizem mestre por alguns segundos).
+    let rival = clock_rival(n.clock.iface, is_self, &shared.nodes.lock().unwrap());
+    let warn = {
+        static SINCE: Mutex<Option<(Instant, Ipv4Addr)>> = Mutex::new(None);
+        let mut since = SINCE.lock().unwrap();
+        match &rival {
+            Some((name, ip)) => {
+                let t = match *since {
+                    Some((t, old)) if old == *ip => t,
+                    _ => { *since = Some((Instant::now(), *ip)); Instant::now() }
+                };
+                (t.elapsed() >= Duration::from_secs(20)).then(|| format!(
+                    "Dois relógios na rede: este computador e {name} ({ip}). Um não está recebendo o relógio do outro \
+                     (endereço 224.0.1.129): o Wi-Fi ou o switch está barrando. O som entre eles pode picotar com o tempo. \
+                     Ligue no cabo o computador que está no Wi-Fi, ou libere esse endereço no Wi-Fi/switch."))
+            }
+            None => { *since = None; None }
+        }
+    };
+    let mut st = shared.status.lock().unwrap();
+    if warn.is_some() && st.clock_warn.is_empty() {
+        report("Aviso: outra maquina tambem esta fazendo o relogio (uma nao recebe o relogio da outra).");
+    }
+    st.clock_warn = warn.unwrap_or_default();
+    // Seguindo um relogio que parou de mandar medidas ha mais de 5 s: avisa (sem relogio).
+    let silent = !is_self && !selftest() && n.clock.local_ns() as i64 - n.clock.last_sync.load(Relaxed) > 5_000_000_000;
+    st.ptp = n.clock.locked.load(Relaxed) && !silent;
+    if silent && n.clock.locked.load(Relaxed) {
+        st.gm_name = "procurando o relogio...".into();
+    }
+    st.grandmaster = gmid.map(|g| g.iter().map(|b| format!("{b:02X}")).collect()).unwrap_or_default();
+    st.gm_ip = gm_ip.map(|ip| ip.to_string()).unwrap_or_default();
+    st.gm_name = gm_name;
+    st.gm_self = is_self;
     let f = n.tx_fifo.lock().unwrap();
     (st.tx_fill, st.underruns, st.overruns) = (f.fill(), f.underruns, f.overruns);
 }

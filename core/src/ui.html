@@ -8,8 +8,8 @@
 <script>
 // Tema antes do primeiro desenho, para a tela nao piscar na cor errada.
 (function () {
-  var pref = 'system';
-  try { pref = localStorage.getItem('aoip-theme') || 'system'; } catch (e) {}
+  var pref = 'dark';
+  try { pref = localStorage.getItem('aoip-theme') || 'dark'; } catch (e) {}
   var dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
   window.applyTheme = function (p) {
     pref = p;
@@ -32,15 +32,16 @@
   --font-mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;
   --r-sm:4px;--r-md:6px;--r-lg:8px;
-  /* tema escuro (padrao) */
-  --bg:#171B21;--surface:#1E232B;--field:#262C35;--hover:#2B323C;
-  --border:#2E3540;--border-strong:#3A4350;--border-input:#66727F;
-  --text:#E8ECF0;--text-2:#A8B1BC;--text-3:#8A95A3;
-  --action:#26A88B;--action-hover:#2DB899;--on-action:#0B1513;--focus:#7FD8C4;--select:#E8ECF0;
-  --ok:#4CC39A;--info:#6AA5E8;--warn:#D9A441;--err:#EC7F7F;
-  --ok-bg:rgba(35,139,104,.16);--info-bg:rgba(52,120,200,.18);--warn-bg:rgba(183,121,31,.18);--err-bg:rgba(196,71,71,.16);
-  --route:#26A88B;--on-route:#0B1513;--route-att:#1B6F5D;--on-route-att:#D6F2EA;--route-boost:#C98A2B;--on-route-boost:#171B21;
-  --meter-track:#0F1216;--grid-line:#262C35;--on-danger:#1A0A0A;--scrim:rgba(8,10,13,.6);
+  /* tema escuro (padrao) = grafite dos Live Audio Tools (LiveAudioTools/shared/LATLookAndFeel.h) */
+  --bg:#121417;--surface:#1A1D22;--field:#22262C;--hover:#2A2F36;--well:#0F1114;--sunk:#0D0F12;
+  --border:#2C3138;--border-strong:#353B43;--border-input:#2C3138;
+  --text:#E6E8EB;--text-2:#8B929B;--text-3:#7C848E;
+  --action:#3FC28A;--action-hover:#52CC97;--on-action:#0D0F12;--focus:#8FDDB9;--select:#E6E8EB;
+  --ok:#2FD158;--info:#4EA4F5;--warn:#E8A33D;--err:#E5605B;
+  --ok-bg:rgba(47,209,88,.10);--info-bg:rgba(78,164,245,.12);--warn-bg:rgba(232,163,61,.12);--err-bg:rgba(229,96,91,.12);
+  --route:#3FC28A;--on-route:#0D0F12;--route-att:#1E5A43;--on-route-att:#D3F2E3;--route-boost:#E8A33D;--on-route-boost:#0D0F12;
+  --meter-track:#0D0F12;--m-g:#2FD158;--m-y:#FFD60A;--m-r:#FF3B30;--grid-line:#22262C;--on-danger:#0D0F12;--scrim:rgba(5,6,8,.65);
+  --shadow:0 1.5px 0 rgba(0,0,0,.28),0 3px 3px rgba(0,0,0,.14);--hi:inset 0 1px 0 rgba(255,255,255,.06);
   color-scheme:dark;
 }
 :root[data-theme="light"]{
@@ -51,7 +52,7 @@
   --ok:#1B7455;--info:#2B66AD;--warn:#8A5A10;--err:#B03A3A;
   --ok-bg:#E3F3ED;--info-bg:#E4EEFA;--warn-bg:#FBF0DC;--err-bg:#FBE6E6;
   --route:#1B7F69;--on-route:#FFFFFF;--route-att:#8CC9BA;--on-route-att:#0B2A23;--route-boost:#C98A2B;--on-route-boost:#171B21;
-  --meter-track:#E3E8ED;--grid-line:#E6EAEF;--on-danger:#FFFFFF;--scrim:rgba(23,27,33,.35);
+  --meter-track:#E3E8ED;--m-g:#1E9E43;--m-y:#C9A400;--m-r:#D62F25;--well:#EEF1F4;--sunk:#D5DBE2;--shadow:0 1px 2px rgba(23,27,33,.12);--hi:none;--grid-line:#E6EAEF;--on-danger:#FFFFFF;--scrim:rgba(23,27,33,.35);
   color-scheme:light;
 }
 *{box-sizing:border-box}
@@ -63,6 +64,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--font-u
 header{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s5);border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:5}
 header .mark{width:24px;height:24px;flex:none;color:var(--text)}
 header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.2px}
+.mono{font-family:var(--font-mono);font-size:11px;color:var(--text-3)}
 header .ver{font-size:12px;color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
 header .sp{flex:1}
 header .theme{display:flex;align-items:center;gap:var(--s2);color:var(--text-2);font-size:12px}
@@ -100,13 +102,57 @@ code{font-family:var(--font-mono);font-size:12px;background:var(--field);padding
 .alert{display:flex;gap:var(--s2);align-items:flex-start;border:1px solid transparent;border-left:3px solid var(--err);background:var(--err-bg);color:var(--text);padding:var(--s3);border-radius:var(--r-md);margin-top:var(--s3)}
 .alert .ic{color:var(--err);margin-top:2px}
 .alert.warn{border-left-color:var(--warn);background:var(--warn-bg)}.alert.warn .ic{color:var(--warn)}
+.alert.ok{border-left-color:var(--ok);background:var(--ok-bg)}.alert.ok .ic{color:var(--ok)}
 .alert.info{border-left-color:var(--info);background:var(--info-bg)}.alert.info .ic{color:var(--info)}
 .step.info .ic{color:var(--info)}
 
 /* formulario */
-.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--s3);align-items:end}
-.form label{display:grid;gap:var(--s1);color:var(--text-2);font-size:12px}
+/* Todas as caixas na mesma linha: titulo de uma linha so (16 px), caixa, e o texto de ajuda embaixo. */
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--s3) var(--s3);align-items:start}
+.form label{display:grid;grid-template-rows:16px auto;align-content:start;gap:var(--s1);color:var(--text-2);font-size:12px;line-height:16px;white-space:nowrap;min-width:0}
+.form label .msg{white-space:normal;line-height:1.35}
+.form>div,.form>button{margin-top:calc(16px + var(--s1))}
 .form input,.form select{width:100%}
+.form input[type=checkbox]{width:auto;margin:0 6px 0 0;vertical-align:-2px}
+.form label.check{grid-template-rows:auto;padding-top:calc(16px + var(--s1) + 8px)}
+[hidden]{display:none!important}
+button.small{padding:3px 10px;font-size:12px}
+/* Dentro do programa (janela unica): a moldura ja mostra marca, abas e Encerrar */
+body.embed header .mark,body.embed header h1,body.embed header .ver,body.embed #quit,body.embed header .theme,body.embed .tabs{display:none}
+body.embed header{padding-block:var(--s2)}
+h3{font-size:14px;margin:var(--s4) 0 var(--s2);font-weight:600}
+table.diag{width:100%}
+table.diag th,table.diag td{width:auto;height:auto;padding:6px 10px;text-align:left;cursor:default;font:13px/1.4 var(--font-ui);color:var(--text);border-right:none;background:none;position:static;min-width:0}
+table.diag thead th{color:var(--text-2);font-size:12px}
+table.diag td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.diag .bad{color:var(--err)}table.diag .warn{color:var(--warn)}
+/* Abas */
+.tabs{display:flex;gap:var(--s1);max-width:1280px;margin:0 auto;padding:var(--s3) var(--s5) 0}
+.tabs button{border-radius:var(--r-md) var(--r-md) 0 0;border-bottom:none}
+.tabs button[aria-selected="true"]{background:var(--surface);color:var(--text);border-color:var(--border-strong)}
+/* Controller */
+.ctl td{width:22px;height:22px;min-width:22px}
+.ctl thead th.dev{height:auto;padding:4px 8px;white-space:nowrap;border-left:1px solid var(--border-strong);text-align:left;color:var(--text);max-width:none;overflow:visible}
+.ctl thead tr.chn th{height:92px;vertical-align:bottom;padding:4px 0;border-left:1px solid var(--grid-line);top:30px}
+.ctl thead tr.chn th span.v{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:11px;color:var(--text-2);display:inline-block;max-height:84px;overflow:hidden;text-overflow:ellipsis}
+.ctl thead tr.chn th.g{border-left-color:var(--border-strong)}
+.ctl tbody th{position:sticky;left:0;background:var(--surface);z-index:1;text-align:left;font-weight:400;font-size:12px;color:var(--text-2);padding:0 8px;white-space:nowrap;border-bottom:1px solid var(--grid-line);border-right:1px solid var(--border)}
+.ctl tbody tr.node th{color:var(--text);font-weight:600;padding:4px 8px}
+.ctl tbody tr.node td{border-bottom-color:var(--border)}
+.ctl td.g{border-left:1px solid var(--border-strong)}
+.ctl td.sum{color:var(--text-2);font:500 10px/1 var(--font-mono)}
+.ctl td.sum.on{background:var(--route-att);color:var(--on-route-att)}
+.ctl td.part{background:var(--route-att)}
+.ctl button.tog{background:none;border:none;padding:0 4px 0 0;color:var(--text);font:inherit;cursor:pointer}
+.ctl button.ren{background:none;border:none;padding:0;color:var(--text-3);cursor:pointer;font-size:11px;writing-mode:horizontal-tb;margin-bottom:2px}
+.ctl .tag{font-size:10px;color:var(--text-3);font-weight:400}
+.ctl .clk{color:var(--info);font-size:10px;font-weight:600}.ctl .clk.res{color:var(--text-2)}
+.ctl .net{display:block;margin-top:2px;font-size:10.5px;font-weight:500;color:var(--text-3);white-space:nowrap}
+.ctl .net.ok{color:var(--text-2)}.ctl .net.warn{color:var(--warn)}.ctl .net.bad{color:var(--err)}
+.mon output{color:var(--text);font-weight:600}
+.monlv{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;max-width:520px;margin-top:var(--s3);color:var(--text-2);font-size:12px}
+.monlv .m{display:block;height:8px;border-radius:4px;background:var(--sunk,var(--field));overflow:hidden}
+.monlv .m i{display:block;height:100%;width:0;background:var(--m-g);transition:width .12s linear}
 .bar{display:flex;gap:var(--s2);align-items:center;margin-bottom:var(--s3);flex-wrap:wrap}
 .bar .sp{flex:1}
 details summary{cursor:pointer;font-weight:600;font-size:16px}
@@ -179,51 +225,165 @@ tbody th .m.clip::after{content:"";position:absolute;right:0;top:-2px;bottom:-2p
   #gain input{flex:1 1 160px}
   .gridwrap{max-height:60vh}
 }
+
+/* ---------------------------------------------------------------------------
+   Visual Live Audio Tools (igual aos plugins VST e aos outros apps): fundo grafite,
+   cartoes sem borda, titulos pequenos em maiusculas com barra na cor do produto,
+   controles em relevo com sombra suave, chaves em pilula, medidores em tres zonas.
+   --------------------------------------------------------------------------- */
+body{font-size:13.5px}
+header{border-bottom-color:var(--border);min-height:46px;padding-block:8px}
+header .mark{width:22px;height:22px}
+header h1{font-size:16px;font-weight:700;letter-spacing:0}
+header .ver{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--text-3)}
+section{border:none;box-shadow:var(--hi);border-radius:8px;padding:14px 16px 16px}
+h2,details summary{display:flex;align-items:center;gap:7px;font-size:11px;line-height:16px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--text-2);margin:0 0 8px}
+h2::before,details summary::before{content:"";flex:none;width:3px;height:10px;border-radius:1.5px;background:var(--action)}
+details summary{list-style:none;margin:0}
+details summary::-webkit-details-marker{display:none}
+details summary::after{content:"";width:6px;height:6px;margin-left:4px;border:solid var(--text-2);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+details[open] summary::after{transform:rotate(45deg) translate(-2px,-1px)}
+details[open] summary{margin-bottom:12px}
+h3{font-size:12px;font-weight:700;color:var(--text);letter-spacing:.02em}
+dialog h3{font-size:15px}
+.sub{font-size:12.5px}
+/* botoes e campos em relevo */
+button,select,input{border-radius:6px}
+button{background:var(--field);border:1px solid transparent;box-shadow:var(--shadow),var(--hi);font-weight:600;font-size:13px;padding:6px 12px}
+button:hover{background:var(--hover)}
+button:active{box-shadow:none;transform:translateY(1px)}
+button.primary{background:var(--action);border-color:transparent;color:var(--on-action);box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.25)}
+button.primary:hover{background:var(--action-hover);border-color:transparent}
+button.subtle{box-shadow:none;background:none}
+button.danger{border-color:transparent;box-shadow:var(--shadow)}
+select{background:var(--field);border:1px solid transparent;box-shadow:var(--shadow),var(--hi);appearance:none;-webkit-appearance:none;padding-right:28px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238B929B' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 10px center}
+select:hover{background-color:var(--hover)}
+input:not([type=checkbox]):not([type=range]){background:var(--well);border:1px solid var(--border)}
+input:not([type=checkbox]):not([type=range]):focus{border-color:var(--action);outline:none}
+option{background:var(--field);color:var(--text)}
+/* caixa de marcar vira chave (pilula), como nos plugins */
+input[type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;width:28px!important;height:16px;padding:0;border:0;border-radius:8px;background:var(--sunk);cursor:pointer;flex:none;transition:background .12s}
+input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--text-2);box-shadow:0 1px 0 rgba(0,0,0,.3);transition:left .12s}
+input[type=checkbox]:checked{background:var(--action)}
+input[type=checkbox]:checked::after{left:14px;background:var(--text)}
+input[type=checkbox]:hover{filter:brightness(1.25)}
+.form input[type=checkbox]{margin:0 8px 0 0;vertical-align:-3px}
+input[type=range]{accent-color:var(--action);height:16px}
+/* cartoes internos em relevo, sem borda */
+.step,.slot{border:none;background:var(--field);box-shadow:var(--shadow),var(--hi);border-radius:6px}
+.alert{border-radius:6px}
+.empty{border-color:var(--border);background:var(--well)}
+/* matriz e tabelas no "poco" escuro dos graficos */
+.gridwrap{border:none;background:var(--well);border-radius:6px}
+thead th,tbody th,.ctl tbody th{background:var(--surface)}
+td{border-right-color:var(--grid-line);border-bottom-color:var(--grid-line)}
+td.on{box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+tbody th .m{width:40px;height:5px;border-radius:2.5px;background:var(--meter-track)}
+table.diag td,table.diag th{background:none}
+table.diag tbody tr+tr td{border-top:1px solid var(--grid-line)}
+/* abas (painel aberto sozinho): segmentado escuro, como Fala/Canto */
+.tabs{gap:2px;padding-top:var(--s4)}
+.tabs button{border-radius:6px;box-shadow:none;background:none;color:var(--text-2);border:0}
+.tabs button[aria-selected="true"]{background:var(--field);color:var(--text);box-shadow:var(--shadow),var(--hi)}
+.badge{font-weight:600}
+dialog{border:none;box-shadow:0 12px 40px rgba(0,0,0,.5),var(--hi)}
+kbd{box-shadow:none}
+/* barra de rolagem discreta */
+*{scrollbar-color:var(--border-strong) transparent}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:5px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-track{background:transparent}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}button:active{transform:none}}
 </style>
 </head>
 <body>
 <header>
-  <svg class="mark" viewBox="0 0 24 24" role="img" aria-label="AOIP-Bridge"><path d="M4 18H8C12.5 18 11.5 6 16 6H20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="4" cy="18" r="2.6" fill="currentColor"/><circle cx="20" cy="6" r="2.6" fill="currentColor"/><circle cx="12" cy="12" r="3" fill="#26A88B" stroke="var(--bg)" stroke-width="1.2"/></svg>
-  <h1>AOIP-Bridge</h1><span class="ver" title="Versão do programa">v{{VERSAO}} · {{SISTEMA}}</span><span class="badge" id="pill" role="status">iniciando…</span>
+  <svg class="mark" viewBox="0 0 24 24" role="img" aria-label="AOIP-Bridge"><rect width="24" height="24" rx="5.5" fill="#171B21"/><g transform="translate(3.6 3.6) scale(.7)"><path d="M4 18H8C12.5 18 11.5 6 16 6H20" fill="none" stroke="#E8ECF0" stroke-width="2.2" stroke-linecap="round"/><circle cx="4" cy="18" r="2.6" fill="#E8ECF0"/><circle cx="20" cy="6" r="2.6" fill="#E8ECF0"/><circle cx="12" cy="12" r="3" fill="#26A88B" stroke="#171B21" stroke-width="1.2"/></g></svg>
+  <h1>AOIP-Bridge</h1><span class="ver" title="Versão do programa">LIVE AUDIO TOOLS · v{{VERSAO}} · {{SISTEMA}}</span><button class="primary small" id="updBtn" hidden></button><span class="badge" id="pill" role="status">iniciando…</span>
   <span class="sp"></span>
   <label class="theme">Tema<select id="theme" aria-label="Tema da interface"><option value="system">Sistema</option><option value="dark">Escuro</option><option value="light">Claro</option></select></label>
   <button class="subtle" id="quit" title="Fecha o programa e para o áudio">Encerrar</button>
 </header>
+<nav class="tabs" role="tablist" aria-label="Partes do painel">
+  <button role="tab" id="tabCtl" data-tab="ctl" aria-controls="ctlSec">Controller (rede)</button>
+  <button role="tab" id="tabLocal" data-tab="local" aria-controls="sitSec">Este computador</button>
+  <button role="tab" id="tabDiag" data-tab="diag" aria-controls="diagSec">Diagnóstico</button>
+</nav>
 <main>
-  <section>
+  <section id="ctlSec" role="tabpanel" aria-labelledby="tabCtl">
+    <h2>Controller: roteamento da rede</h2>
+    <p class="sub">Todas as máquinas com o AoIP aparecem aqui, mesmo sem enviar nem receber nada. Colunas: quem envia (canais). Linhas: quem recebe (entradas). Clique no nome para abrir ou fechar; clique num cruzamento para ligar ou desligar. Cada entrada recebe de um canal; um canal pode ir para quantas entradas quiser. ✎ renomeia o canal.</p>
+    <div id="ctlAlert" role="alert"></div>
+    <div class="gridwrap"><table id="ctlGrid" class="ctl" aria-label="Roteamento da rede: canais enviados nas colunas, entradas nas linhas"></table></div>
+    <p class="keys">Dica: com as duas máquinas fechadas, clicar no cruzamento delas liga 1 para 1 (canal 1 na entrada 1, 2 na 2...).</p>
+  </section>
+  <section id="diagSec" role="tabpanel" aria-labelledby="tabDiag" hidden>
+    <h2>Diagnóstico</h2>
+    <p class="sub">Medido neste programa, a cada 2 segundos. Os totais "por minuto" contam o último minuto com esta aba aberta.</p>
+    <div id="diagVerdict" role="status"></div>
+    <h3>Enviar para a rede</h3>
+    <div class="gridwrap"><table class="diag" id="diagTx"></table></div>
+    <h3>Receber da rede</h3>
+    <div class="gridwrap"><table class="diag" id="diagRx"></table></div>
+  </section>
+  <section id="sitSec" role="tabpanel" aria-labelledby="tabLocal">
     <h2>Situação</h2>
     <p class="sub">Quando os quatro itens estiverem verdes, o áudio está passando.</p>
     <div class="steps" id="steps" aria-live="polite"></div>
     <div id="alert" role="alert"></div>
   </section>
 
-  <section id="setup">
+  <section id="monSec" class="local mon" hidden>
+    <h2>Monitor: ouvir no computador</h2>
+    <p class="sub">Escolha a máquina e o canal que quer ouvir, e em qual saída deste computador (fone, caixa, placa). Muda na hora. Nada é enviado para a rede.</p>
+    <div class="form">
+      <label>Saída deste computador<select id="mOut"></select></label>
+      <label>Máquina<select id="mSrc"></select></label>
+      <label>Canal do lado esquerdo<select id="mL"></select></label>
+      <label>Canal do lado direito<select id="mR"></select></label>
+      <label>Volume <output id="mGv"></output><input type="range" id="mGain" min="0" max="150" step="1"></label>
+      <div><button id="mStop" type="button">Parar de ouvir</button></div>
+    </div>
+    <div class="monlv" aria-hidden="true"><span>Esq.</span><span class="m"><i id="mLvL"></i></span><span>Dir.</span><span class="m"><i id="mLvR"></i></span></div>
+    <div class="hint" id="mHint"></div>
+  </section>
+
+  <section id="setup" class="local">
     <details id="setupBox">
       <summary>Configuração</summary>
       <p class="sub" style="margin-top:8px">Mudanças aqui reiniciam o áudio por alguns segundos.</p>
       <div class="form">
-        <label>Placa de áudio<select id="fDev" aria-describedby="fDevMsg"></select><span class="msg" id="fDevMsg"></span></label>
-        <label>IP deste computador na rede de áudio<input id="fIf" placeholder="ex.: 192.168.1.50" inputmode="decimal" autocomplete="off" aria-describedby="fIfMsg"><span class="msg" id="fIfMsg">Vazio: o programa escolhe sozinho.</span></label>
-        <label>Nome que aparece no Dante Controller<input id="fName" maxlength="24" autocomplete="off" aria-describedby="fNameMsg"><span class="msg" id="fNameMsg">Até 24 letras. Vazio: "Bridge".</span></label>
+        <label id="lDev">Placa de áudio<select id="fDev" aria-describedby="fDevMsg"></select><span class="msg" id="fDevMsg"></span></label>
+        <label class="vonly" hidden>Canais da placa virtual<select id="fCard"></select></label>
+        <label class="vonly" hidden>Latência da placa virtual<select id="fBuf"></select></label>
+        <label>Placa de rede<select id="fIf" aria-describedby="fIfMsg"></select><span class="msg" id="fIfMsg">O IP é lido sozinho a cada vez que o programa abre.</span></label>
+        <label>Nome na rede<input id="fName" maxlength="24" autocomplete="off" aria-describedby="fNameMsg"><span class="msg" id="fNameMsg"></span></label>
         <label>Canais enviados para a rede<select id="fTx"></select></label>
-        <label>Taxa de amostragem da placa<select id="fRate">
+        <label id="lRate">Taxa de amostragem da placa<select id="fRate">
           <option value="0">Automática: 48000 Hz se a placa aceitar</option>
           <option value="44100">44100 Hz (convertido para a rede)</option>
           <option value="48000">48000 Hz (igual à rede, sem conversão)</option>
           <option value="88200">88200 Hz (convertido para a rede)</option>
           <option value="96000">96000 Hz (convertido para a rede)</option></select></label>
-        <label>Folga contra falhas (latência extra)<select id="fLat">
+        <label>Folga contra falhas<select id="fLat">
           <option value="2">2 ms: rede cabeada e computador folgado</option>
           <option value="4">4 ms: recomendado</option>
           <option value="8">8 ms: se houver estalos</option>
           <option value="16">16 ms: Wi-Fi ou computador lento</option></select></label>
+        <label>Relógio da rede (este computador)<select id="fClock" aria-describedby="fClockMsg">
+          <option value="auto">Automático</option>
+          <option value="principal">Principal</option>
+          <option value="reserva">Reserva</option>
+          <option value="nunca">Nunca</option>
+        </select><span class="msg" id="fClockMsg"></span></label>
+        <label class="check"><span><input type="checkbox" id="fUpd">Procurar atualizações no GitHub</span><span class="msg" id="fUpdMsg"></span></label>
+        <div><button id="fUpdNow" type="button">Procurar agora</button></div>
         <button class="primary" id="fSave">Salvar e iniciar</button>
       </div>
     </details>
   </section>
 
-  <section id="txSec">
+  <section id="txSec" class="local">
     <h2>Enviar para a rede</h2>
     <p class="sub">Linhas: entradas da placa. Colunas: canais que aparecem no Dante Controller, em fluxos de 8. Clique para ligar ou desligar.</p>
     <div class="bar"><button data-preset="tx:identity">1 para 1</button><button data-preset="tx:clear">Limpar</button><span class="sp"></span><div id="gain"></div></div>
@@ -231,9 +391,9 @@ tbody th .m.clip::after{content:"";position:absolute;right:0;top:-2px;bottom:-2p
     <p class="keys">Teclado: <kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> anda, <kbd>Enter</kbd> ou <kbd>Espaço</kbd> liga e desliga, <kbd>Del</kbd> desliga, <kbd>PgUp</kbd><kbd>PgDn</kbd> pula 8 linhas.</p>
   </section>
 
-  <section id="rxSec">
+  <section id="rxSec" class="local">
     <h2>Receber da rede</h2>
-    <p class="sub">Escolha até 4 fluxos AES67 e ligue os canais deles nas saídas da placa.</p>
+    <p class="sub">Escolha até 8 fluxos AES67 e ligue os canais deles nas saídas da placa.</p>
     <div class="slots" id="slots"></div>
     <div class="bar"><button data-preset="rx:identity">1 para 1</button><button data-preset="rx:clear">Limpar</button></div>
     <div class="gridwrap"><table id="rxGrid" role="grid" aria-label="Matriz de recepção: canais dos fluxos recebidos para saídas da placa"></table></div>
@@ -252,14 +412,15 @@ tbody th .m.clip::after{content:"";position:absolute;right:0;top:-2px;bottom:-2p
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const SLOT = 'ABCD';
+const SLOT = 'ABCDEFGH';
+const OS = '{{SISTEMA}}';
 let S = null, sel = null, shape = {}, formTouched = false, offline = 0, restartUntil = 0, stopped = false;
 
 async function post(path, params) {
   const q = new URLSearchParams(params).toString();
   const r = await fetch(path + '?' + q, {method: 'POST', headers: {'X-AoIP': '1'}});
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) showAlert(j.error || 'O comando falhou.');
+  if (!r.ok) (tab === 'ctl' ? ctlMsg : showAlert)(j.error || 'O comando falhou.');
   return r.ok;
 }
 // Icones (um traco so, 16 px). O estado nunca depende so da cor: sempre icone + texto.
@@ -297,20 +458,44 @@ function renderSteps() {
   const h = [];
   if (S.running) h.push(step('ok', 'Placa de áudio', `${esc(S.device)}: ${S.ins} entradas, ${S.outs} saídas, ${S.rate} Hz${S.rate && S.rate !== 48000 ? ' (convertido para os 48000 Hz da rede)' : ''}`));
   else h.push(step(S.cfg.device ? 'bad' : 'warn', 'Placa de áudio', S.cfg.device ? 'Não abriu. Veja o aviso abaixo.' : 'Escolha a placa em Configuração.'));
-  h.push(step(S.iface ? 'ok' : 'warn', 'Rede', S.iface ? `Usando o IP ${esc(S.iface)}` : 'Informe o IP em Configuração.'));
+  h.push(step(S.iface ? 'ok' : 'warn', 'Rede', S.iface ? `${S.ifaceLabel ? esc(S.ifaceLabel) + ', ' : ''}IP ${esc(S.iface)}` : 'Escolha a placa de rede em Configuração.'));
   if (!S.running) h.push(step('', 'Relógio da rede (PTP)', 'Aguardando a placa.'));
-  else if (S.ptp) h.push(step('ok', 'Relógio da rede (PTP)', `Sincronizado com ${esc(S.gm)}`));
+  else if (S.ptp) h.push(step('ok', 'Relógio da rede (PTP)', clockText()));
   else h.push(step('bad', 'Relógio da rede (PTP)', 'Não encontrado. No Dante Controller, abra um dispositivo, vá em <b>AES67 Config</b>, ligue o AES67 e reinicie o dispositivo.'));
   const flows = Math.ceil(S.ntx / 8);
-  if (S.running && S.ptp) h.push(step('ok', 'Enviando', `${S.ntx} canais em ${flows} fluxo(s) chamados “${esc(S.cfg.name)} : 1…”. Podem levar 30 s para aparecer no Dante Controller.`));
+  if (isMon()) {
+    // Monitor: o primeiro item e a saida, e o ultimo e o que esta tocando.
+    h[0] = S.running ? step('ok', 'Saída deste computador', `${esc(S.device)}: ${S.outs} saídas, ${S.rate} Hz`)
+      : step(S.cfg.device ? 'bad' : 'warn', 'Saída deste computador', S.cfg.device ? 'Não abriu. Veja o aviso abaixo.' : 'Escolha a saída no Monitor, abaixo.');
+    const m = S.mon;
+    h.push(!m ? step('warn', 'Ouvindo', 'Nada escolhido. Escolha a máquina e o canal abaixo.')
+      : S.active[0] ? step('ok', 'Ouvindo', `${esc(m.flow)}, canal ${m.l + 1}${m.r !== m.l ? ' e ' + (m.r + 1) : ' (mono)'}`)
+      : step('warn', 'Ouvindo', `Esperando o som de ${esc(m.flow)} chegar.`));
+  } else if (S.running && S.ptp) h.push(step('ok', 'Enviando', `${S.ntx} canais em ${flows} fluxo(s) chamados “${esc(netName())} : 1…”. Podem levar 30 s para aparecer no Dante Controller.`));
   else h.push(step('', 'Enviando', 'Começa quando o relógio sincronizar.'));
   $('steps').innerHTML = h.join('');
   const ok = S.running && S.ptp;
   setPill(ok ? 'ok' : (S.running ? 'warn' : ''), ok ? 'funcionando' : (S.running ? 'sem relógio' : 'parado'));
+  // A placa caiu e voltou sozinha: avisa por 30 minutos, com os horarios.
+  const hm = t => new Date(t * 1000).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
+  const back = S.running && S.cardLost && S.cardBack >= S.cardLost && Date.now() / 1000 - S.cardBack < 1800;
   if (S.error) showAlert(S.error);
+  else if (S.notice) showAlert(S.notice, 'warn');
+  else if (S.clockWarn) showAlert(S.clockWarn, 'warn');
+  else if (back) showAlert(`A placa de áudio desconectou às ${hm(S.cardLost)} e voltou sozinha às ${hm(S.cardBack)}. O som foi religado sem precisar mexer.`, 'info');
   else if (S.under > 0 && S.running) showAlert(`O áudio falhou ${S.under} vez(es). Se ouvir estalos, aumente a folga em Configuração.`, 'warn');
   else showAlert('');
 }
+
+// Nome em uso na rede (o escolhido, ou o nome do computador).
+const netName = () => S.name || S.cfg.name || S.autoName || 'AoIP';
+// Quem e o relogio mestre: nome e IP (e a identidade PTP, para conferir no Dante Controller).
+function clockText() {
+  const who = S.gmSelf ? `<b>este computador</b> (${esc(S.gmName || netName())}, ${esc(S.gmIp)})`
+    : S.gmIp ? `<b>${esc(S.gmName || 'aparelho sem nome')}</b> (${esc(S.gmIp)})` : 'aparelho ainda não identificado';
+  return `Mestre: ${who}${S.gm ? ` <span class="mono">· ${esc(S.gm)}</span>` : ''}`;
+}
+const isMaster = f => S.gmIp && f.origin === S.gmIp;
 
 function renderForm() {
   if (formTouched) return;
@@ -319,10 +504,33 @@ function renderForm() {
   $('fDev').innerHTML = (names.length ? '' : '<option value="">nenhuma placa encontrada</option>') +
     names.map(n => { const d = S.devices.find(x => x.name === n);
       return `<option value="${esc(n)}"${n === S.cfg.device ? ' selected' : ''}>${esc(n)}${d ? ` (${d.ins} ent / ${d.outs} saí)` : ' (desconectada)'}</option>`; }).join('');
-  $('fIf').value = S.cfg.iface || S.iface || '';
+  // Placa de rede: automatica, as placas ligadas, e o que estiver salvo mas nao existir mais.
+  const saved = S.cfg.iface, list = S.ifaces || [];
+  const match = list.find(i => i.id === saved || i.ip === saved);
+  let opts = `<option value="">Automática (agora: ${esc(S.ifaceLabel || 'a rede principal')}${S.iface ? ', ' + esc(S.iface) : ''})</option>`;
+  opts += list.map(i => `<option value="${esc(i.id)}"${match && match.id === i.id ? ' selected' : ''}>${esc(i.label)}: ${esc(i.ip)}</option>`).join('');
+  if (saved && !match) opts += `<option value="${esc(saved)}" selected>${esc(saved)} (não encontrada agora)</option>`;
+  $('fIf').innerHTML = opts;
   $('fName').value = S.cfg.name;
+  $('fName').placeholder = S.autoName || '';
+  $('fNameMsg').textContent = `Até 24 letras. Vazio: usa o nome do computador (“${S.autoName || '?'}”).`;
   $('fTx').innerHTML = [0, 2, 8, 16, 24, 32, 64].map(n => `<option value="${n}"${n === S.cfg.tx ? ' selected' : ''}>${n ? n : 'Todas as entradas da placa'}</option>`).join('');
   $('fLat').value = [2, 4, 8, 16].includes(S.cfg.latency) ? S.cfg.latency : 4;
+  $('fUpd').checked = S.cfg.updates !== false;
+  if (document.activeElement !== $('fClock')) { $('fClock').value = S.clockPref || 'auto'; clockMsg(); }
+  // Placa virtual: escolhe os proprios canais, bloco e taxa (como no icone perto do relogio).
+  // (a placa virtual do Mac ainda tem formato fixo: 32x32 a 48 kHz)
+  const vset = S.virtual && OS === 'Windows';
+  for (const el of document.querySelectorAll('.vonly')) el.hidden = !vset;
+  $('lDev').hidden = !!S.virtual || isMon(); // no Monitor a saida e escolhida la em cima
+  $('fTx').closest('label').hidden = isMon(); // o Monitor nao envia nada
+  if (vset) {
+    $('fCard').innerHTML = [2, 4, 8, 16, 32, 64].map(n => `<option value="${n}"${n === S.cfg.cardCh ? ' selected' : ''}>${n} x ${n}</option>`).join('');
+    const kHz = S.cfg.rate === 44100 ? 44.1 : 48;
+    $('fBuf').innerHTML = [64, 128, 256, 512].map(n => `<option value="${n}"${n === S.cfg.buffer ? ' selected' : ''}>${n} amostras (${(n / kHz).toFixed(1).replace('.', ',')} ms)</option>`).join('');
+    for (const o of $('fRate').options) o.hidden = !['44100', '48000'].includes(o.value);
+    if (!['44100', '48000'].includes($('fRate').value)) $('fRate').value = '48000';
+  }
   $('fRate').value = [44100, 48000, 88200, 96000].includes(S.cfg.rate) ? S.cfg.rate : 0;
   if (!S.running) $('setupBox').open = true;
   validate(); // mensagens sempre de acordo com o que esta nos campos
@@ -364,7 +572,9 @@ function range(n) { return Array.from({length: n}, (_, i) => i); }
 function renderGrids() {
   const chOf = s => { const f = S.flows.find(f => f.name === S.slots[s]); return f ? f.ch : 8; };
   const rxRows = range(S.nrx).filter(c => S.slots[Math.floor(c / 8)] && c % 8 < chOf(Math.floor(c / 8)));
-  const key = [S.ins, S.ntx, S.outs, rxRows.join(), S.cfg.name, S.slots.join('|')].join('/');
+  const key = [S.ins, S.ntx, S.outs, rxRows.join(), netName(), S.slots.join('|')].join('/');
+  if (isMon()) { $('txSec').style.display = $('rxSec').style.display = 'none'; $('engineHint').hidden = true; renderMon(); return; }
+  $('monSec').hidden = true;
   $('txSec').style.display = $('rxSec').style.display = S.running ? '' : 'none';
   const hint = $('engineHint');
   if (!S.running) {
@@ -377,8 +587,8 @@ function renderGrids() {
   hint.hidden = true;
   if (shape.key !== key) {
     shape.key = key;
-    const groups = range(Math.ceil(S.ntx / 8)).map(k => ({n: Math.min(8, S.ntx - k * 8), t: `${S.cfg.name} : ${k + 1}`}));
-    buildGrid('txGrid', 'tx', range(S.ins), range(S.ntx), r => `Entrada ${r + 1}`, c => `${S.cfg.name} : ${Math.floor(c / 8) + 1}, canal ${c % 8 + 1}`, groups);
+    const groups = range(Math.ceil(S.ntx / 8)).map(k => ({n: Math.min(8, S.ntx - k * 8), t: `${netName()} : ${k + 1}`}));
+    buildGrid('txGrid', 'tx', range(S.ins), range(S.ntx), r => `Entrada ${r + 1}`, c => { const own = (S.nodes || []).find(n => n.own); return `${netName()} : ${Math.floor(c / 8) + 1}, canal ${c % 8 + 1}${own && own.tx[c] ? ' (' + own.tx[c] + ')' : ''}`; }, groups);
     buildGrid('rxGrid', 'rx', rxRows, range(S.outs), r => `${SLOT[Math.floor(r / 8)]}${r % 8 + 1}  ${S.slots[Math.floor(r / 8)]}`, c => `Saída ${c + 1}`);
     $('rxGrid').parentElement.style.display = rxRows.length ? '' : 'none';
   }
@@ -389,7 +599,7 @@ function renderGrids() {
     const v = (k === 'tx' ? S.lvIn : S.lvRx)[i] || 0;
     const db = v > 0 ? 20 * Math.log10(v) : -99;
     el.style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
-    el.style.background = db > -1 ? 'var(--err)' : db > -12 ? 'var(--warn)' : 'var(--ok)';
+    el.style.background = db > -1 ? 'var(--m-r)' : db > -6 ? 'var(--m-y)' : 'var(--m-g)';
     el.parentElement.classList.toggle('clip', db > -1);
   }
   renderGain();
@@ -417,16 +627,83 @@ function renderSlots() {
     const cur = S.slots[s];
     const names = usable.map(f => f.name);
     if (cur && !names.includes(cur)) names.unshift(cur);
-    const state = !cur ? badge('', 'vazio') : S.active[s] ? badge('ok', 'recebendo') : badge('warn', 'aguardando o fluxo aparecer');
+    const curFlow = usable.find(f => f.name === cur);
+    const state = (!cur ? badge('', 'vazio') : S.active[s] ? badge('ok', 'recebendo') : badge('warn', 'aguardando o fluxo aparecer'))
+      + (curFlow && isMaster(curFlow) ? ' ' + badge('info', 'relógio mestre') : '');
     h += `<div class="slot"><div class="hd"><b>Fluxo ${SLOT[s]}</b> ${state}</div><select data-slot="${s}" aria-label="Fluxo ${SLOT[s]}"><option value="">nenhum</option>` +
       names.map(n => { const f = usable.find(x => x.name === n);
-        return `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}${f ? ` (${f.ch} canais)` : ''}</option>`; }).join('') + '</select></div>';
+        return `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}${f ? ` (${f.ch} canais, ${esc(f.origin)}${isMaster(f) ? ', relógio mestre' : ''})` : ''}</option>`; }).join('') + '</select></div>';
   }
   if (!usable.length) h += '<div class="slot"><small>Nenhum fluxo AES67 visto na rede ainda. No Dante Controller: abra o dispositivo que vai transmitir, <b>Create Multicast Flow</b>, marque <b>AES67</b> e escolha os canais. O fluxo aparece aqui em até 30 s.</small></div>';
   const bad = S.flows.filter(f => !f.ok);
   if (bad.length) h += `<div class="slot"><small>Fluxos incompatíveis (só 48 kHz): ${bad.map(f => esc(f.name)).join(', ')}</small></div>`;
   $('slots').innerHTML = h;
 }
+
+// ---------------------------------------------------------------- Monitor (ouvir no computador)
+const isMon = () => S && S.mode === 'monitor';
+let monTimer = 0;
+function monSend(flow, l, r) {
+  const gain = +$('mGain').value / 100;
+  clearTimeout(monTimer);
+  monTimer = setTimeout(() => post('/api/monitor', {flow, l, r, gain: gain.toFixed(2)}), 120);
+}
+// Canal escolhido no seletor da esquerda (k = posicao na lista de canais da maquina).
+function monPick(src, k, rWant) {
+  const c = src && src.ch[k];
+  if (!c) return;
+  const same = src.ch.filter(x => x.flow === c.flow);
+  const r = rWant !== undefined && same.some(x => x.c === rWant) ? rWant : (same.find(x => x.c === c.c + 1) || c).c;
+  monSend(c.flow, c.c, r);
+}
+const SYS_OUT = 'Saída padrão do sistema'; // igual a SYSTEM_OUTPUT em state.rs
+function renderMon() {
+  const box = $('monSec');
+  box.hidden = tab !== 'local';
+  // Saida: so placas que tem saida.
+  if (document.activeElement && document.activeElement.closest('#monSec') && document.activeElement.type !== 'range') { monLevels(); return; }
+  const outs = S.devices.filter(d => d.outs > 0).map(d => d.name);
+  if (S.cfg.device && !outs.includes(S.cfg.device)) outs.unshift(S.cfg.device);
+  $('mOut').innerHTML = (S.cfg.device ? '' : '<option value="">escolha a saída</option>') + outs.map(n => { const d = S.devices.find(x => x.name === n);
+    const extra = n === SYS_OUT ? (n === S.cfg.device && S.running && S.device ? ` (agora: ${S.device})` : ' (segue o sistema)') : d ? ` (${d.outs} saídas)` : ' (desconectada)';
+    return `<option value="${esc(n)}"${n === S.cfg.device ? ' selected' : ''}>${esc(n)}${esc(extra)}</option>`; }).join('');
+  const srcs = ctlSources().filter(x => x.ch.length), m = S.mon;
+  const cur = m ? srcs.find(x => x.ch.some(c => c.flow === m.flow)) : null;
+  $('mSrc').innerHTML = (cur ? '' : '<option value="">escolha a máquina</option>') + srcs.map(x => `<option value="${esc(x.id)}"${x === cur ? ' selected' : ''}>${esc(x.name)} (${esc(x.ip)})</option>`).join('');
+  const kL = cur ? cur.ch.findIndex(c => c.flow === m.flow && c.c === m.l) : -1;
+  $('mL').innerHTML = cur ? cur.ch.map((c, k) => `<option value="${k}"${k === kL ? ' selected' : ''}>${esc(c.label)}</option>`).join('') : '<option value="">—</option>';
+  const same = cur && kL >= 0 ? cur.ch.filter(c => c.flow === cur.ch[kL].flow) : [];
+  $('mR').innerHTML = same.length ? same.map(c => `<option value="${c.c}"${c.c === m.r ? ' selected' : ''}>${c.c === m.l ? 'Igual ao esquerdo (mono)' : esc(c.label)}</option>`).join('') : '<option value="">—</option>';
+  $('mL').disabled = $('mR').disabled = !cur;
+  if (document.activeElement !== $('mGain')) $('mGain').value = Math.round((m ? m.gain : 1) * 100);
+  $('mGv').textContent = $('mGain').value + '%';
+  $('mStop').disabled = !m;
+  $('mHint').textContent = !S.running ? (S.cfg.device ? 'A saída escolhida ainda não abriu.' : 'Escolha a saída deste computador.')
+    : !srcs.length ? 'Nenhuma máquina enviando som na rede ainda.'
+    : !m ? 'Escolha a máquina e o canal para ouvir.'
+    : S.active[0] ? '' : 'Esperando o som dessa máquina chegar…';
+  monLevels();
+}
+function monLevels() {
+  const m = S.mon;
+  for (const [id, ch] of [['mLvL', m && m.l], ['mLvR', m && m.r]]) {
+    const v = m ? S.lvRx[ch] || 0 : 0, db = v > 0 ? 20 * Math.log10(v) : -99;
+    $(id).style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
+    $(id).style.background = db > -1 ? 'var(--m-r)' : db > -6 ? 'var(--m-y)' : 'var(--m-g)';
+  }
+}
+$('mSrc').onchange = e => { const src = ctlSources().find(x => x.id === e.target.value); monPick(src, 0); e.target.blur(); };
+$('mL').onchange = e => { const m = S.mon, src = ctlSources().find(x => x.id === $('mSrc').value); monPick(src, +e.target.value, m ? m.r : undefined); e.target.blur(); };
+$('mR').onchange = e => { const m = S.mon; if (m) monSend(m.flow, m.l, +e.target.value); e.target.blur(); };
+$('mGain').oninput = e => { $('mGv').textContent = e.target.value + '%'; const m = S.mon; if (m) monSend(m.flow, m.l, m.r); };
+$('mGain').onchange = e => e.target.blur();
+$('mStop').onclick = () => post('/api/preset', {m: 'rx', kind: 'clear'});
+$('mOut').onchange = async e => {
+  const c = S.cfg, dev = e.target.value; e.target.blur();
+  if (!dev || dev === c.device) return;
+  restartUntil = Date.now() + 15000;
+  await post('/api/setup', {device: dev, iface: c.iface, name: c.name, tx: c.tx, latency: c.latency, rate: c.rate});
+};
 
 document.addEventListener('click', async e => {
   const td = e.target.closest('td[data-k]');
@@ -509,7 +786,6 @@ document.addEventListener('change', async e => {
 });
 $('setup').addEventListener('input', () => formTouched = true);
 // Mesmas regras que o programa aplica ao salvar (ui.rs): IP vazio ou IPv4 valido; placa obrigatoria.
-const IP4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 function fieldMsg(input, msgId, error, normal) {
   input.setAttribute('aria-invalid', error ? 'true' : 'false');
   $(msgId).className = 'msg' + (error ? ' err' : '');
@@ -517,19 +793,18 @@ function fieldMsg(input, msgId, error, normal) {
   return !error;
 }
 function validate() {
-  const ip = $('fIf').value.trim();
-  const a = fieldMsg($('fIf'), 'fIfMsg', ip && !IP4.test(ip) ? 'IP inválido. Use quatro números de 0 a 255, como 192.168.1.50.' : '', 'Vazio: o programa escolhe sozinho.');
+  const a = true; // a placa de rede vem de uma lista: nao ha o que digitar errado
   const b = fieldMsg($('fDev'), 'fDevMsg', $('fDev').value ? '' : 'Escolha a placa de áudio.', '');
   return a && b;
 }
-$('fIf').addEventListener('blur', validate);
-$('fIf').addEventListener('input', () => { if ($('fIf').getAttribute('aria-invalid') === 'true') validate(); });
 $('fDev').addEventListener('change', validate);
 $('fSave').onclick = async () => {
-  if (!validate()) return (($('fIf').getAttribute('aria-invalid') === 'true') ? $('fIf') : $('fDev')).focus();
+  if (!validate()) return $('fDev').focus();
   const btn = $('fSave');
   btn.disabled = true; btn.textContent = 'Salvando…';
-  const ok = await post('/api/setup', {device: $('fDev').value, iface: $('fIf').value.trim(), name: $('fName').value.trim(), tx: $('fTx').value, latency: $('fLat').value, rate: $('fRate').value});
+  const extra = S.virtual ? {card: $('fCard').value, buffer: $('fBuf').value} : {};
+  extra.updates = $('fUpd').checked ? '1' : '0';
+  const ok = await post('/api/setup', {device: $('fDev').value, iface: $('fIf').value.trim(), name: $('fName').value.trim(), tx: $('fTx').value, latency: $('fLat').value, rate: $('fRate').value, ...extra});
   btn.disabled = false; btn.textContent = 'Salvar e iniciar';
   if (ok) { formTouched = false; $('setupBox').open = false; setPill('info', 'reiniciando…'); shape = {}; restartUntil = Date.now() + 20000; }
 };
@@ -537,6 +812,255 @@ $('quit').onclick = async () => {
   if (!await ask('Encerrar o programa?', 'O áudio para de passar e os fluxos somem da rede até você abrir o programa de novo.', 'Encerrar', true)) return;
   if (await post('/api/quit', {})) { stopped = true; document.querySelector('main').innerHTML = '<section><div class="empty">' + icon('') + 'Programa encerrado. Pode fechar esta aba.</div></section>'; setPill('', 'encerrado'); }
 };
+
+// ---------------------------------------------------------------- atualizacao pelo GitHub
+const UPD_TEXT = {checking: 'Procurando…', uptodate: 'Esta já é a versão mais nova.', downloading: 'Baixando…', installing: 'Instalando…'};
+function renderUpdate() {
+  const u = S.update || {}, b = $('updBtn');
+  b.hidden = !['available', 'downloading', 'installing'].includes(u.state);
+  b.disabled = u.state !== 'available';
+  b.textContent = u.state === 'available' ? `Atualizar para v${u.version}` : (UPD_TEXT[u.state] || '');
+  b.title = u.message || '';
+  $('fUpdMsg').textContent = u.state === 'available' ? `Versão ${u.version} disponível.` : u.state === 'error' ? `Não deu para procurar: ${u.message}` : (UPD_TEXT[u.state] || 'Ao abrir o programa e a cada 6 horas.');
+  if (['downloading', 'installing', 'error'].includes(u.state) && u.message && u.message !== renderUpdate.last) {
+    renderUpdate.last = u.message;
+    (tab === 'ctl' ? ctlMsg : showAlert)(u.message, u.state === 'error' ? 'bad' : 'info');
+  }
+}
+$('updBtn').onclick = async () => {
+  const u = S.update || {};
+  const how = OS === 'Windows' ? 'O Windows vai pedir permissão de administrador: aceite. O AoIP fecha e abre de novo sozinho.'
+    : 'Vai abrir o Terminal, onde o Mac pede a sua senha. A placa virtual volta sozinha; o AoIP Bridge (placa de verdade), abra de novo depois.';
+  if (await ask(`Atualizar para a versão ${u.version}?`, `O AoIP baixa a versão nova do GitHub, confere o arquivo e abre o instalador. Antes, feche o REAPER e outros programas de áudio. ${how} O que mudou: ${u.page}`, 'Atualizar'))
+    await post('/api/update', {});
+};
+$('fUpdNow').onclick = () => post('/api/update/check', {});
+// Relogio: grava na hora (vale para a mesa, a placa virtual e o monitor deste computador).
+$('fClock').onchange = async e => {
+  const pref = e.target.value; e.target.blur();
+  if (await post('/api/clock', {pref})) { S.clockPref = pref; clockMsg(); }
+};
+const CLOCK_MSG = {auto: 'Mesa antes de placa virtual, cabo antes de Wi-Fi.', principal: 'Este computador é o relógio sempre que estiver ligado.', reserva: 'Assume se o principal sair da rede.', nunca: 'Só segue o relógio dos outros.'};
+function clockMsg() { $('fClockMsg').textContent = (CLOCK_MSG[$('fClock').value] || '') + ' Vale na hora, sem reiniciar o áudio.'; }
+
+// ---------------------------------------------------------------- abas
+const PARAMS = new URLSearchParams(location.search), EMBED = PARAMS.get('embed') === '1';
+if (EMBED) document.body.classList.add('embed');
+let tab = EMBED && PARAMS.get('tab') ? PARAMS.get('tab') : (() => { try { return localStorage.getItem('aoip-tab') || 'ctl'; } catch (e) { return 'ctl'; } })();
+function showTab(t) {
+  tab = t;
+  if (!EMBED) try { localStorage.setItem('aoip-tab', t); } catch (e) {}
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.tab === t ? 'true' : 'false');
+  $('ctlSec').hidden = t !== 'ctl';
+  $('diagSec').hidden = t !== 'diag';
+  for (const el of [$('sitSec'), ...document.querySelectorAll('section.local')]) el.hidden = t !== 'local' || (el.id === 'monSec' && !isMon());
+  if (S && t === 'local') { shape = {}; renderForm(); renderSlots(); renderGrids(); }
+  if (S && t === 'ctl') { ctlKey = ''; renderCtl(); }
+  if (t === 'diag') diagTick();
+}
+for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => showTab(b.dataset.tab);
+
+// ---------------------------------------------------------------- Diagnostico
+const diagHist = []; // [{t, d}] do ultimo minuto
+let diagBusy = false;
+const n1 = (v, d) => v.toFixed(d === undefined ? 1 : d).replace('.', ',');
+async function diagTick() {
+  if (tab !== 'diag' || diagBusy) return;
+  diagBusy = true;
+  try {
+    const d = await (await fetch('/api/diag', {cache: 'no-store'})).json();
+    const t = performance.now();
+    diagHist.push({t, d});
+    while (diagHist.length > 1 && t - diagHist[0].t > 60000) diagHist.shift();
+    renderDiag(d);
+  } catch (e) { /* o estado geral ja avisa que o programa nao responde */ }
+  diagBusy = false;
+  setTimeout(diagTick, 2000);
+}
+function renderDiag(d) {
+  if (!S) return;
+  const last = diagHist[diagHist.length - 1], prev = diagHist.length > 1 ? diagHist[diagHist.length - 2] : null, first = diagHist[0];
+  const secs = prev ? (last.t - prev.t) / 1000 : 0, min = (last.t - first.t) / 60000;
+  const T = d.tx, flows = Math.max(1, Math.ceil(S.ntx / 8)) + (S.cfg.sysAudio ? 1 : 0), want = flows * 1000;
+  const rate = prev ? (T.packets - prev.d.tx.packets) / secs : 0, mb = prev ? (T.bytes - prev.d.tx.bytes) * 8 / secs / 1e6 * (T.packets ? 1 : 0) : 0;
+  const blocks = prev ? Math.max(1, (T.packets - prev.d.tx.packets) / flows) : 1, avg = prev ? (T.sendSumUs - prev.d.tx.sendSumUs) / blocks : 0;
+  const perMin = (a, b) => min > 0.05 ? Math.round((a - b) / min) : 0;
+  const jmp = perMin(T.jumps, first.d.tx.jumps), und = perMin(T.under, first.d.tx.under);
+  let why = '', kind = 'ok';
+  if (T.idle) { why = 'Nenhum programa de áudio está usando a placa virtual: o envio está em pausa para não ocupar a rede. Ele volta sozinho quando o REAPER (ou outro) abrir a placa.'; kind = 'info'; }
+  else if (!S.running || !prev) { why = 'Juntando medidas…'; kind = 'info'; }
+  else if (rate < want * 0.99 && avg > 900) { why = `Cada bloco de 1 ms está levando ${n1(avg / 1000, 2)} ms para ser enviado: o envio não acompanha. Costuma ser antivírus, firewall ou o controlador da placa de rede.`; kind = 'bad'; }
+  else if (T.wakeMaxUs > 20000) { why = `O sistema chegou a acordar este programa ${n1(T.wakeMaxUs / 1000, 0)} ms atrasado: computador ocupado ou em economia de energia.`; kind = 'bad'; }
+  else if (rate < want * 0.99) { why = `O envio está em ${Math.round(rate)} pacotes por segundo, de ${want}. Envios caros e atrasos ao acordar não explicam: pode ser perda na própria placa.`; kind = 'warn'; }
+  else if (jmp > 0 || und > 0) { why = `Envio no ritmo, mas houve ${jmp} salto(s) e ${und} falha(s) de fila por minuto.`; kind = 'warn'; }
+  else why = 'Envio no ritmo certo, sem saltos nem falhas no último minuto.';
+  $('diagVerdict').innerHTML = `<div class="alert ${kind}">${icon(kind)}<span>${esc(why)}</span></div>`;
+  const row = (k, v, cls) => `<tr><td>${k}</td><td class="num ${cls || ''}">${v}</td></tr>`;
+  $('diagTx').innerHTML = '<tbody>' + row('Ritmo do envio', T.idle ? 'em pausa' : prev ? `${Math.round(rate)} de ${want} pacotes/s` : '—', prev && !T.idle && rate < want * 0.99 ? 'bad' : '') +
+    row('Tráfego enviado', prev ? n1(mb) + ' Mb/s' : '—') +
+    row('Custo médio de cada bloco de 1 ms', prev ? Math.round(avg) + ' µs' : '—', avg > 900 ? 'bad' : avg > 500 ? 'warn' : '') +
+    row('Maior custo de um bloco (2 s)', Math.round(T.sendMaxUs) + ' µs', T.sendMaxUs > 5000 ? 'warn' : '') +
+    row('Maior atraso ao acordar (2 s)', n1(T.wakeMaxUs / 1000) + ' ms', T.wakeMaxUs > 20000 ? 'bad' : T.wakeMaxUs > 5000 ? 'warn' : '') +
+    row('Maior atraso do envio (2 s)', n1(T.lagMaxUs / 1000) + ' ms', T.lagMaxUs > 50000 ? 'bad' : T.lagMaxUs > 20000 ? 'warn' : '') +
+    row('Saltos de 100 ms (por minuto)', jmp, jmp ? 'bad' : '') + row('Falhas da fila de envio (por minuto)', und, und ? 'warn' : '') + row('Envios recusados pelo sistema (total)', T.errors, T.errors ? 'bad' : '') + '</tbody>';
+  const rows = d.rx.map((x, i) => ({x, i})).filter(({x}) => x.name);
+  $('diagRx').innerHTML = rows.length ? '<thead><tr><th>Fluxo</th><th>Situação</th><th class="num">Pacotes/s</th><th class="num">Perdidos/min</th><th class="num">Saltos de quem envia/min</th><th class="num">Maior pausa (2 s)</th><th class="num">Falhas da fila/min</th></tr></thead><tbody>' +
+    rows.map(({x, i}) => {
+      const p = prev ? prev.d.rx[i] : x, f = first.d.rx[i], pps = prev ? (x.packets - p.packets) / secs : 0, got = pps > 0;
+      return `<tr><td>${esc(x.name)}</td><td class="${got ? '' : 'bad'}">${prev ? (got ? 'chegando' : 'não chega nada') : '…'}</td><td class="num">${Math.round(pps)}</td><td class="num ${x.lost - f.lost ? 'bad' : ''}">${perMin(x.lost, f.lost)}</td><td class="num ${x.jumps - f.jumps ? 'bad' : ''}">${perMin(x.jumps, f.jumps)}</td><td class="num ${x.gapUs > 30000 ? 'warn' : ''}">${n1(x.gapUs / 1000)} ms</td><td class="num ${x.under - f.under ? 'warn' : ''}">${perMin(x.under, f.under)}</td></tr>`;
+    }).join('') + '</tbody>' : '<tbody><tr><td>Nenhum fluxo escolhido para receber.</td></tr></tbody>';
+}
+
+// ---------------------------------------------------------------- Controller
+let ctlOpen = (() => { try { return JSON.parse(localStorage.getItem('aoip-ctl-open') || '{}'); } catch (e) { return {}; } })();
+let ctlKey = '', ctlBusy = false;
+function ctlMsg(msg, kind) { $('ctlAlert').innerHTML = msg ? `<div class="alert ${kind || ''}">${icon(kind || 'bad')}<span>${esc(msg)}</span></div>` : ''; }
+const pad2 = n => String(n).padStart(2, '0');
+// Quem envia: as maquinas AOIP (pelos canais delas) e os outros fluxos da rede (aparelhos
+// Dante em AES67, por exemplo), agrupados pelo nome antes de " : ".
+function ctlSources() {
+  const nodes = S.nodes || [];
+  const out = nodes.map(n => ({id: 'n:' + n.id, name: n.name, ip: n.ip, node: n,
+    ch: n.tx.map((label, k) => ({label, flow: `${n.name} : ${Math.floor(k / 8) + 1}`, c: k % 8}))}));
+  const ofNode = f => nodes.some(n => f.name.startsWith(n.name + ' : '));
+  const groups = {};
+  for (const f of S.flows.filter(f => f.ok && !ofNode(f)).sort((a, b) => a.name.localeCompare(b.name))) {
+    const i = f.name.lastIndexOf(' : '), dev = i > 0 ? f.name.slice(0, i) : f.name, key = 'f:' + f.origin + '/' + dev;
+    const g = groups[key] || (groups[key] = {id: key, name: dev, ip: f.origin, ch: []});
+    for (let c = 0; c < f.ch; c++) g.ch.push({label: `Ch ${pad2(g.ch.length + 1)}`, flow: f.name, c, title: `${f.name}, canal ${c + 1}`});
+  }
+  return out.concat(Object.values(groups));
+}
+const same = (r, ch) => r && r[0] === ch.flow && r[1] === ch.c;
+const rxLabel = (n, j) => `${n.virtual ? 'Entrada' : 'Saída da placa'} ${pad2(j + 1)}`;
+// Saude da rede de uma maquina: placa de rede (100 ou 1000), quanto envia e falhas por minuto.
+function netLine(n) {
+  const t = n.net || {};
+  const id = `data-net="${esc(n.id)}"`;
+  if (!t.link && !t.kbps && !t.faults) return `<span class="net" ${id} title="Esta máquina usa uma versão sem esses dados (antes da 0.7.3).">rede: sem dados (versão antiga)</span>`;
+  const mb = t.kbps / 1000, speed = t.link ? `${t.link >= 1000 ? t.link / 1000 + ' Gb/s' : t.link + ' Mb/s'} ${t.wifi ? 'Wi-Fi' : 'cabo'}` : (t.wifi ? 'Wi-Fi' : 'velocidade ?');
+  const tight = t.link && !t.wifi && mb > t.link * 0.6, why = [];
+  if (t.faults) why.push(`${t.faults} falha(s) no último minuto: pacotes perdidos ou atrasados (cabo, switch ou computador sobrecarregado).`);
+  if (t.wifi) why.push('Ligada por Wi-Fi: para áudio ao vivo, prefira cabo.');
+  if (tight) why.push(`Enviando ${n1(mb)} Mb/s numa placa de ${t.link} Mb/s: perto do limite.`);
+  if (t.link === 100 && !t.wifi) why.push('Placa de rede a 100 Mb/s: funciona para poucos canais; com muitos canais use 1000 Mb/s (cabo e switch gigabit).');
+  const cls = t.faults ? 'bad' : why.length ? 'warn' : 'ok';
+  return `<span class="net ${cls}" ${id} title="${esc(why.join(' ') || 'Rede sem problemas.')}">${esc(speed)} · enviando ${n1(mb)} Mb/s · ${t.faults} falha${t.faults === 1 ? '' : 's'}/min</span>`;
+}
+function renderCtl() {
+  const srcs = ctlSources(), rxs = S.nodes || [];
+  const key = JSON.stringify([srcs.map(s => [s.id, s.ip, s.ch.map(c => c.label + c.flow + c.c)]), rxs.map(n => [n.id, n.routes, n.net && n.net.gm, n.net && n.net.clk]), ctlOpen, S.gmIp]);
+  if (key === ctlKey) {
+    // So os numeros da rede mudaram: troca so essas linhas (nao refaz a tabela embaixo do mouse).
+    for (const n of rxs) { const el = document.querySelector(`[data-net="${CSS.escape(n.id)}"]`); if (el) el.outerHTML = netLine(n); }
+    return;
+  }
+  ctlKey = key;
+  if (!rxs.length) { $('ctlGrid').innerHTML = `<tbody><tr><th style="padding:12px">Procurando máquinas na rede… (o painel mostra as máquinas com o AoIP ligado)</th></tr></tbody>`; return; }
+  // Relogio: quem diz que esta gerando (0.7.9+); sem isso, o IP do mestre (versoes antigas).
+  // Reserva: entre os outros que podem ser relogio, o de menor prioridade (quem assume se ele sair).
+  const anyGm = rxs.some(n => n.net && n.net.gm);
+  const isGm = n => anyGm ? !!(n.net && n.net.gm) : !!n.ip && n.ip === S.gmIp && !n.virtual;
+  const cand = rxs.filter(n => !isGm(n) && n.net && n.net.clk > 0 && n.net.clk < 255).sort((a, b) => a.net.clk - b.net.clk);
+  const reserveId = cand.length ? cand[0].id : '';
+  const open = k => !!ctlOpen[k], clock = n => isGm(n) ? ' <span class="clk" title="Relógio da rede: todos seguem a hora desta máquina">RELÓGIO</span>'
+    : n.id === reserveId ? ' <span class="clk res" title="Se o relógio sair da rede, esta máquina assume em uns 7 segundos">RESERVA</span>' : '';
+  let h = '<thead><tr><th rowspan="2" style="min-width:150px">Recebe ↓ &nbsp; Envia →</th>';
+  for (const s of srcs) {
+    const o = open('s:' + s.id);
+    h += `<th class="dev" colspan="${o ? s.ch.length : 1}" title="${esc(s.name)} (${esc(s.ip)}): ${s.ch.length} canais"><button class="tog" data-act="tog" data-key="s:${esc(s.id)}" aria-expanded="${o}">${o ? '▾' : '▸'} ${esc(s.name)}</button>${s.node ? clock(s.node) : !anyGm && s.ip === S.gmIp ? ' <span class="clk" title="Relógio da rede">RELÓGIO</span>' : ''} <span class="tag">${s.ch.length}</span></th>`;
+  }
+  h += '</tr><tr class="chn">';
+  for (const s of srcs) {
+    if (!open('s:' + s.id)) { h += '<th class="g"><span class="v">fechada</span></th>'; continue; }
+    s.ch.forEach((c, k) => {
+      const ren = s.node ? `<button class="ren" data-act="ren" data-node="${esc(s.node.id)}" data-k="${k}" title="Renomear ${esc(c.label)}" aria-label="Renomear ${esc(c.label)}">✎</button><br>` : '';
+      h += `<th class="${k === 0 ? 'g' : ''}" title="${esc(c.title || c.label)}">${ren}<span class="v">${esc(c.label)}</span></th>`;
+    });
+  }
+  h += '</tr></thead><tbody>';
+  for (const n of rxs) {
+    const o = open('r:' + n.id), cells = [];
+    for (const s of srcs) {
+      const so = open('s:' + s.id);
+      if (so) s.ch.forEach((c, k) => {
+        const cnt = n.routes.filter(r => same(r, c)).length;
+        cells.push(`<td class="sum${cnt ? ' on' : ''}${k === 0 ? ' g' : ''}" data-act="openrx" data-key="r:${esc(n.id)}" title="${esc(c.label)} de ${esc(s.name)} em ${cnt} entrada(s) de ${esc(n.name)}">${cnt || ''}</td>`);
+      });
+      else {
+        const cnt = n.routes.filter(r => s.ch.some(c => same(r, c))).length;
+        cells.push(`<td class="sum g${cnt ? ' on' : ''}" data-act="pair" data-rx="${esc(n.id)}" data-src="${esc(s.id)}" title="${cnt ? cnt + ' ligação(ões)' : 'Nenhuma ligação'} de ${esc(s.name)} para ${esc(n.name)}. Clique para ${cnt ? 'desligar' : 'ligar 1 para 1'}.">${cnt || ''}</td>`);
+      }
+    }
+    h += `<tr class="node"><th><button class="tog" data-act="tog" data-key="r:${esc(n.id)}" aria-expanded="${o}">${o ? '▾' : '▸'} ${esc(n.name)}</button>${clock(n)} <span class="tag">${n.routes.length} entradas${n.own ? ' · este computador' : ''}</span>${netLine(n)}</th>${o ? cells.map(() => '<td class="sum"></td>').join('') : cells.join('')}</tr>`;
+    if (!o) continue;
+    n.routes.forEach((r, j) => {
+      h += `<tr><th>${rxLabel(n, j)}</th>`;
+      for (const s of srcs) {
+        if (open('s:' + s.id)) s.ch.forEach((c, k) => {
+          const on = same(r, c);
+          h += `<td class="${on ? 'on' : ''}${k === 0 ? ' g' : ''}" data-act="x" data-rx="${esc(n.id)}" data-j="${j}" data-src="${esc(s.id)}" data-k="${k}" title="${esc(s.name)} ${esc(c.label)} → ${esc(n.name)} ${rxLabel(n, j)}: ${on ? 'ligado' : 'desligado'}" aria-label="${esc(s.name)} ${esc(c.label)} para ${esc(n.name)} ${rxLabel(n, j)}: ${on ? 'ligado' : 'desligado'}"></td>`;
+        });
+        else {
+          const k = s.ch.findIndex(c => same(r, c));
+          h += `<td class="sum g${k >= 0 ? ' part' : ''}" data-act="opensrc" data-key="s:${esc(s.id)}" title="${k >= 0 ? `Recebe ${esc(s.ch[k].label)} de ${esc(s.name)}` : 'Nada de ' + esc(s.name)}">${k >= 0 ? k + 1 : ''}</td>`;
+        }
+      }
+      h += '</tr>';
+    });
+  }
+  $('ctlGrid').innerHTML = h + '</tbody>';
+}
+function ctlToggle(key) {
+  ctlOpen[key] = !ctlOpen[key];
+  try { localStorage.setItem('aoip-ctl-open', JSON.stringify(ctlOpen)); } catch (e) {}
+  renderCtl();
+}
+async function ctlRoutes(node, list) { // list: [[entrada, fluxo|'' , canal]]
+  ctlBusy = true;
+  let done = 0;
+  for (const [j, flow, c] of list) {
+    if (list.length > 2) ctlMsg(`Aplicando ${++done} de ${list.length}…`, 'info');
+    if (!await post('/api/ctl/route', {node: node.id, rx: j, flow, ch: c})) { ctlBusy = false; return; }
+  }
+  ctlBusy = false;
+  ctlMsg('');
+}
+$('ctlGrid').addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || ctlBusy) return;
+  const srcs = ctlSources(), node = id => (S.nodes || []).find(n => n.id === id), src = id => srcs.find(s => s.id === id);
+  const a = el.dataset.act;
+  if (a === 'tog' || a === 'openrx' || a === 'opensrc') return ctlToggle(el.dataset.key);
+  if (a === 'ren') {
+    const n = node(el.dataset.node), k = +el.dataset.k;
+    if (!n) return;
+    const cur = n.tx[k].replace(/^Ch \d+ ?/, '');
+    const v = prompt(`Nome do Ch ${pad2(k + 1)} de ${n.name} (vai depois do número, ex.: Bumbo). Vazio = só "Ch ${pad2(k + 1)}".`, cur);
+    if (v === null) return;
+    if (await post('/api/ctl/name', {node: n.id, ch: k, label: v.trim()})) { ctlKey = ''; ctlMsg(''); }
+    return;
+  }
+  const n = node(el.dataset.rx), s = src(el.dataset.src);
+  if (!n || !s) return;
+  if (a === 'x') {
+    const c = s.ch[+el.dataset.k], j = +el.dataset.j;
+    await ctlRoutes(n, [[j, same(n.routes[j], c) ? '' : c.flow, c.c]]);
+  } else if (a === 'pair') {
+    const linked = n.routes.map((r, j) => s.ch.some(c => same(r, c)) ? j : -1).filter(j => j >= 0);
+    if (linked.length) {
+      if (await ask('Desligar ligações?', `Desligar as ${linked.length} entrada(s) de ${n.name} que recebem de ${s.name}?`, 'Desligar', true))
+        await ctlRoutes(n, linked.map(j => [j, '', 0]));
+    } else {
+      const count = Math.min(s.ch.length, n.routes.length);
+      if (!count) return;
+      const busy = n.routes.slice(0, count).filter(Boolean).length;
+      if (await ask('Ligar 1 para 1?', `${s.name} Ch 01–${pad2(count)} → ${n.name} ${rxLabel(n, 0)}–${pad2(count)}.${busy ? ` ${busy} dessas entradas já recebem de outra máquina e vão trocar.` : ''}`, 'Ligar'))
+        await ctlRoutes(n, s.ch.slice(0, count).map((c, j) => [j, c.flow, c.c]));
+    }
+  }
+});
+showTab(tab);
 
 async function tick() {
   if (stopped) return;
@@ -546,7 +1070,10 @@ async function tick() {
     S = await r.json(); offline = 0;
     document.querySelector('main').classList.remove('stale');
     if (S.running) restartUntil = 0;
-    renderSteps(); renderForm(); renderSlots(); renderGrids();
+    renderCtl();
+    renderSteps(); // selo de estado do topo, nas duas abas
+    renderUpdate();
+    if (tab === 'local') { renderForm(); renderSlots(); renderGrids(); }
     if (!S.running && Date.now() < restartUntil) setPill('info', 'reiniciando…');
   } catch (e) {
     if (++offline <= 3) return; // uma falha isolada nao merece aviso

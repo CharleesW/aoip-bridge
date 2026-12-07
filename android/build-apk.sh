@@ -8,8 +8,8 @@ export JAVA_HOME="$(ls -d "$T"/jdk-17*/Contents/Home | head -1)"
 PATH="$JAVA_HOME/bin:$PATH"
 BT="$T/sdk/build-tools/34.0.0"
 PLAT="$T/sdk/platforms/android-34/android.jar"
-VERSION="0.3.2"
-VERSION_CODE=5
+VERSION="0.3.3"
+VERSION_CODE=6
 rm -rf build && mkdir -p build/logic build/test build/classes build/dex build/gen ../dist
 
 echo "== testes da logica (sem Android)"

@@ -11,6 +11,30 @@ import android.view.View;
 final class Widgets {
     private Widgets() { }
 
+    /** Icone AOIP-Bridge igual ao do PC (assets/brand/app-icon.svg): ladrilho grafite + simbolo. */
+    static final class AppIcon extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private final BrandMark mark;
+
+        AppIcon(Context c) {
+            super(c);
+            mark = new BrandMark(c, 0xFFE8ECF0, 0xFF171B21);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float s = Math.min(getWidth(), getHeight());
+            paint.setColor(0xFF171B21);
+            r.set(0, 0, s, s);
+            cv.drawRoundRect(r, s * 0.23f, s * 0.23f, paint);
+            cv.save();
+            cv.translate(s * 0.15f, s * 0.15f);
+            mark.draw(cv, s * 0.7f);
+            cv.restore();
+        }
+    }
+
     /** Simbolo AOIP-Bridge (assets/brand/symbol-*.svg), desenhado em 24 x 24 unidades. */
     static final class BrandMark extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -25,9 +49,17 @@ final class Widgets {
         }
 
         @Override protected void onDraw(Canvas cv) {
-            float s = Math.min(getWidth(), getHeight()) / 24f;
+            float size = Math.min(getWidth(), getHeight());
             cv.save();
-            cv.translate((getWidth() - 24 * s) / 2, (getHeight() - 24 * s) / 2);
+            cv.translate((getWidth() - size) / 2, (getHeight() - size) / 2);
+            draw(cv, size);
+            cv.restore();
+        }
+
+        /** Desenha o simbolo num quadrado de `size` pixels a partir de (0, 0). */
+        void draw(Canvas cv, float size) {
+            float s = size / 24f;
+            cv.save();
             cv.scale(s, s);
             path.reset();
             path.moveTo(4, 18); path.lineTo(8, 18);
@@ -99,7 +131,8 @@ final class Widgets {
         }
     }
 
-    /** Medidor de -60 a 0 dB. Acima de -1 dB fica vermelho e ganha uma marca no fim. */
+    /** Medidor de -60 a 0 dB em tres zonas, como os plugins: verde ate -6 dB, amarelo ate
+     *  -1 dB, vermelho perto do maximo (e ganha uma marca no fim). Zonas apagadas ficam escuras. */
     static final class Meter extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
@@ -119,17 +152,29 @@ final class Widgets {
 
         float db() { return db; }
 
+        private void zone(Canvas cv, float a, float b, float lit, int on, int off, float h) {
+            paint.setColor(off);
+            cv.drawRect(a, 0, b, h, paint);
+            if (lit > a) {
+                paint.setColor(on);
+                cv.drawRect(a, 0, Math.min(b, lit), h, paint);
+            }
+        }
+
         @Override protected void onDraw(Canvas cv) {
             float h = getHeight(), w = getWidth(), rad = h / 2;
-            paint.setColor(c.meterTrack);
-            r.set(0, 0, w, h);
-            cv.drawRoundRect(r, rad, rad, paint);
-            if (db <= -60) return;
+            float yel = w * 54f / 60f, red = w * 59f / 60f; // -6 dB e -1 dB
+            float lit = db <= -60 ? 0 : w * Math.min(1, (db + 60) / 60);
             boolean clip = db > -1;
-            float frac = Math.min(1, (db + 60) / 60);
-            paint.setColor(clip ? c.err : c.route);
-            r.set(0, 0, Math.max(h, w * frac), h);
-            cv.drawRoundRect(r, rad, rad, paint);
+            cv.save();
+            r.set(0, 0, w, h);
+            Path clipPath = new Path();
+            clipPath.addRoundRect(r, rad, rad, Path.Direction.CW);
+            cv.clipPath(clipPath);
+            zone(cv, 0, yel, lit, Palette.M_G, Palette.M_G_OFF, h);
+            zone(cv, yel, red, lit, Palette.M_Y, Palette.M_Y_OFF, h);
+            zone(cv, red, w, lit, Palette.M_R, Palette.M_R_OFF, h);
+            cv.restore();
             if (clip) {
                 paint.setColor(c.text);
                 float m = h * 0.35f;

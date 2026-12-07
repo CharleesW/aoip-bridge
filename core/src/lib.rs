@@ -1,13 +1,17 @@
 //! Nucleo sem dependencias: tudo aqui e logica pura (sem sockets, sem audio),
 //! para poder ser testado em qualquer maquina.
+pub mod card;
+pub mod diag;
 pub mod matrix;
 pub mod ptp;
 pub mod resample;
+pub mod routing;
 pub mod rtp;
 pub mod sap;
 pub mod sdp;
 pub mod state;
 pub mod ui;
+pub mod update;
 
 /// Versao do produto (`[workspace.package]` no Cargo.toml da raiz).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
