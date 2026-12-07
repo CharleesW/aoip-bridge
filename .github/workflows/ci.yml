@@ -1,0 +1,64 @@
+# Testes e APK Android a cada envio, sem precisar do Mac.
+# O SDK ASIO e a chave de assinatura nunca ficam no repositorio.
+name: CI
+
+on:
+  push:
+    branches: [main, "feature/**", "fix/**", "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    name: Testes (cargo test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bibliotecas de audio do Linux (cpal/ALSA)
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Testes de todo o workspace
+        run: cargo test --workspace --locked
+
+  android:
+    name: APK Android (AoIP Escuta)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: SDK do Android (plataforma 34, build-tools 34.0.0)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - name: Chave de assinatura (segredo opcional)
+        env:
+          KS_B64: ${{ secrets.AOIP_ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/aoip.keystore"
+            echo "Usando a chave guardada no segredo AOIP_ANDROID_KEYSTORE_B64."
+          else
+            echo "::warning::Sem o segredo AOIP_ANDROID_KEYSTORE_B64: o APK sai com uma chave provisoria e nao atualiza um app ja instalado (desinstale antes)."
+          fi
+          echo "AOIP_KEYSTORE=$RUNNER_TEMP/aoip.keystore" >> "$GITHUB_ENV"
+      - name: Testes da logica e APK
+        env:
+          AOIP_KS_PASS: ${{ secrets.AOIP_ANDROID_KS_PASS || 'android' }}
+          AOIP_KS_ALIAS: ${{ secrets.AOIP_ANDROID_KS_ALIAS || 'teste' }}
+        run: bash android/build-apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AoIP-Escuta-Android
+          path: dist/*.apk
+          if-no-files-found: error
