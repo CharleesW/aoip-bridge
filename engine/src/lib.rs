@@ -584,6 +584,9 @@ fn receive_flow(shared: Arc<Shared>, slot: usize, s: Session, sock: std::net::Ud
     realtime_thread();
     let mut last = Instant::now();
     let mut keep = net::Keepalive::new(s.group, iface);
+    // No Wi-Fi o roteador segura o multicast e solta em rajadas (~100 ms): a fila cresce
+    // sozinha para cobrir o maior buraco visto. No cabo nada muda (latencia baixa da mesa).
+    let wifi = net::link_info(iface).1;
     while !stop.load(Relaxed) {
         keep.tick(&sock);
         let Ok((n, from)) = sock.recv_from(&mut buf) else { last = Instant::now(); continue };
@@ -607,7 +610,11 @@ fn receive_flow(shared: Arc<Shared>, slot: usize, s: Session, sock: std::net::Ud
         diag.lost.fetch_add(lost, Relaxed);
         diag.jumps.fetch_add(jumped as u64, Relaxed);
         if let Some(t) = last_packet {
-            diag.gap_us_max.fetch_max(t.elapsed().as_micros() as u64, Relaxed);
+            let gap = t.elapsed();
+            diag.gap_us_max.fetch_max(gap.as_micros() as u64, Relaxed);
+            if wifi && gap > Duration::from_millis(3) {
+                fifo.lock().unwrap().note_gap((gap.as_micros() as u64 * RATE as u64 / 1_000_000) as usize);
+            }
         }
         last_packet = Some(Instant::now());
         diag.last_ms.store(now_ms(), Relaxed);
