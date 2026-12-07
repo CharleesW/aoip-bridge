@@ -2,11 +2,16 @@
 //! (Ui24R) e o relogio PTP da rede, sem estalos por descarte de amostras.
 use std::collections::VecDeque;
 
+/// Maior folga para buracos entre pacotes: 250 ms (a 48 kHz). O Wi-Fi segura o multicast
+/// ate o proximo "beacon" (~102 ms, as vezes 2 ou 3); mais que isso ja e rede quebrada.
+pub const MAX_GAP_FRAMES: usize = 12_000;
+
 pub struct DriftFifo {
     ch: usize,
     target: usize, // quadros
     base: usize,   // enchimento pedido, sem a folga do bloco
     block: usize,  // maior bloco visto (quadros)
+    gap: usize,    // maior buraco entre chegadas visto (quadros)
     q: VecDeque<f32>,
     pos: f64,
     ratio: f64,
@@ -20,7 +25,7 @@ impl DriftFifo {
     /// `target_frames`: enchimento desejado (a latencia que esta fila acrescenta).
     pub fn new(channels: usize, target_frames: usize) -> Self {
         Self {
-            ch: channels.max(1), target: target_frames.max(8), base: target_frames.max(8), block: 0, q: VecDeque::new(),
+            ch: channels.max(1), target: target_frames.max(8), base: target_frames.max(8), block: 0, gap: 0, q: VecDeque::new(),
             pos: 0.0, ratio: 1.0, nominal: 1.0, primed: false, underruns: 0, overruns: 0,
         }
     }
@@ -43,10 +48,28 @@ impl DriftFifo {
     pub fn note_block(&mut self, frames: usize) {
         if frames > self.block {
             self.block = frames;
-            if self.base + frames > self.target {
-                self.target = self.base + frames;
-                self.primed = false; // enche de novo ate o alvo novo
-            }
+            self.retarget();
+        }
+    }
+
+    /// Avisa um buraco (em quadros) entre duas chegadas. No Wi-Fi o roteador segura os
+    /// pacotes de multicast e solta ~100 ms de uma vez: a fila precisa guardar esse tanto,
+    /// senao esvazia antes da rajada seguinte (estalo) e descarta parte dela (outro estalo).
+    /// Limitado a `MAX_GAP_FRAMES`.
+    pub fn note_gap(&mut self, frames: usize) {
+        let frames = frames.min(MAX_GAP_FRAMES);
+        if frames > self.gap {
+            self.gap = frames;
+            self.retarget();
+        }
+    }
+
+    /// Alvo = enchimento pedido + maior bloco + maior buraco.
+    fn retarget(&mut self) {
+        let want = self.base + self.block + self.gap;
+        if want > self.target {
+            self.target = want;
+            self.primed = false; // enche de novo ate o alvo novo
         }
     }
 
@@ -183,6 +206,44 @@ mod tests {
         };
         assert!(run(false) > 10, "sem a folga do bloco a fila esvazia a cada rajada");
         assert!(run(true) <= 1, "com a folga a fila nao esvazia");
+    }
+
+    #[test]
+    fn wifi_bursts_do_not_underrun_after_note_gap() {
+        // Wi-Fi: o roteador segura os pacotes e solta ~100 de uma vez a cada ~100 ms.
+        // A placa retira 128 quadros por vez; a fila foi pedida com 4 ms (192 quadros).
+        let run = |note: bool| {
+            let mut f = DriftFifo::new(1, 192);
+            f.note_block(128);
+            let (mut out, mut t, mut warm) = ([0.0f32; 128], 0usize, (0, 0));
+            for ms in 0..20_000usize {
+                if ms == 1000 {
+                    warm = (f.underruns, f.overruns); // a primeira rajada ainda chega sem aviso
+                }
+                if ms % 100 == 0 {
+                    if note && ms > 0 {
+                        f.note_gap(100 * 48);
+                    }
+                    f.push(&[0.5; 100 * 48]);
+                }
+                while t + 128 <= (ms + 1) * 48 {
+                    f.pull(&mut out);
+                    t += 128;
+                }
+            }
+            (f.underruns - warm.0, f.overruns - warm.1)
+        };
+        let (under, over) = run(false);
+        assert!(under + over > 50, "sem a folga do buraco a fila falha a cada rajada: {under} {over}");
+        let (under, over) = run(true);
+        assert!(under == 0 && over == 0, "com a folga do buraco a fila aguenta: {under} {over}");
+    }
+
+    #[test]
+    fn gap_allowance_is_capped() {
+        let mut f = DriftFifo::new(1, 192);
+        f.note_gap(48_000 * 5);
+        assert_eq!(f.target(), 192 + MAX_GAP_FRAMES);
     }
 
     #[test]
