@@ -269,3 +269,41 @@ mod tests {
         assert!(f.fill() > 256 && f.fill() < 1024, "fila estavel: {}", f.fill());
     }
 }
+
+#[cfg(test)]
+mod wifi_growth {
+    use super::*;
+
+    /// Buracos que vao crescendo aos poucos (70, 72, 74 ... 110 ms), como no Wi-Fi real.
+    /// Cada vez que o alvo sobe a fila nao pode ficar muda de novo ate encher.
+    #[test]
+    fn growing_gaps_do_not_refill_each_time() {
+        let mut f = DriftFifo::new(1, 192);
+        f.note_block(128);
+        let (mut out, mut produced, mut consumed, mut silent) = ([0.0f32; 128], 0usize, 0usize, 0usize);
+        let mut ms = 0usize;
+        let mut gap = 70usize;
+        let mut next_burst = 0usize;
+        while ms < 30_000 {
+            if ms == next_burst {
+                if ms > 0 {
+                    f.note_gap(gap * 48);
+                }
+                f.push(&vec![0.5; gap * 48]);
+                produced += gap * 48;
+                next_burst += gap;
+                gap = (gap + 2).min(110);
+            }
+            while consumed + 128 <= (ms + 1) * 48 {
+                f.pull(&mut out);
+                if ms > 2000 {
+                    silent += out.iter().filter(|s| **s == 0.0).count();
+                }
+                consumed += 128;
+            }
+            ms += 1;
+        }
+        let _ = produced;
+        assert!(silent < 48 * 300, "ficou mudo {} ms depois do inicio", silent / 48);
+    }
+}
