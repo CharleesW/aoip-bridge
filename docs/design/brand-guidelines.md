@@ -1,5 +1,7 @@
 # Marca — AOIP-Bridge (rascunho para revisão)
 
+> Cores, fontes e ícones comuns a todos os apps: veja [grafite.md](grafite.md).
+
 - **Nome:** AOIP-Bridge (sempre com essa grafia na identidade visual).
 - **Lema:** Precision in Every Connection (pode ser omitido em espaços pequenos).
 - **Atributos:** preciso, calmo, técnico, confiável, refinado, eficiente, profissional.

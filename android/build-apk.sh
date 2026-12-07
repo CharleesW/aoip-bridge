@@ -24,9 +24,9 @@ java -ea -cp build/logic:build/test LogicTest
 [ "${1:-}" = "--so-testes" ] && exit 0
 
 echo "== aplicativo"
-# Recursos (icone, tema claro/escuro): compila, liga ao manifesto e gera o R.java.
+# Recursos (icone, tema claro/escuro) e fontes em assets/: compila, liga ao manifesto e gera o R.java.
 "$BT/aapt2" compile --dir res -o build/res.zip
-"$BT/aapt2" link -o build/base.apk --manifest AndroidManifest.xml -I "$PLAT" build/res.zip --java build/gen \
+"$BT/aapt2" link -o build/base.apk --manifest AndroidManifest.xml -I "$PLAT" -A assets build/res.zip --java build/gen \
     --min-sdk-version 23 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION"
 javac -nowarn -encoding UTF-8 -source 8 -target 8 -cp "$PLAT" -d build/classes src/org/aoipbridge/listener/*.java build/gen/org/aoipbridge/listener/R.java > build/javac.log 2>&1 \
     || { cat build/javac.log; exit 1; }

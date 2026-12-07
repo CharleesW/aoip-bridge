@@ -3,6 +3,8 @@
 Direção aprovada: **Minimal Premium**, temas escuro e claro. Tudo o que está aqui existe no
 código (`core/src/ui.html`); o que ainda é proposta está marcado como tal.
 
+> Valores atuais vêm do visual comum Grafite ([grafite.md](grafite.md), `assets/brand/tokens.json`); as tabelas abaixo são o histórico do rascunho.
+
 ## Onde ficam os tokens
 
 No topo do `<style>` de `core/src/ui.html`, em `:root` (tema escuro, padrão) e
