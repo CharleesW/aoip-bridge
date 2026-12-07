@@ -1,8 +1,8 @@
 package org.aoipbridge.listener;
 
 /**
- * Cores da identidade visual, as mesmas do painel do PC e dos plugins Live Audio Tools
- * (LiveAudioTools/shared/LATLookAndFeel.h): fundo grafite e uma cor so do produto.
+ * Cores do visual Grafite (assets/brand/tokens.json), as mesmas do painel do PC, dos plugins
+ * e do RoomAlign: fundo grafite e uma cor so do produto.
  * O app usa sempre o escuro, como os plugins; o claro ficou para quem precisar.
  */
 final class Palette {
@@ -10,8 +10,8 @@ final class Palette {
     final int bg, surface, field, border, borderInput, text, text2, text3;
     final int action, onAction, ok, info, warn, err, okBg, infoBg, warnBg, errBg, neutralBg;
     final int route, meterTrack, well, line;
-    // medidor em tres zonas, como o Reaper Fader e os plugins (aceso e apagado)
-    static final int M_G = 0xFF2FD158, M_Y = 0xFFFFD60A, M_R = 0xFFFF3B30, M_G_OFF = 0xFF0E2A10, M_Y_OFF = 0xFF2E2B0B, M_R_OFF = 0xFF3B0F0F;
+    // medidor em tres zonas do visual Grafite (assets/brand/tokens.json), igual em todos os apps
+    static final int M_G = 0xFF3FC28A, M_Y = 0xFFF2C94C, M_R = 0xFFE5605B, M_G_OFF = 0xFF172D27, M_Y_OFF = 0xFF33301E, M_R_OFF = 0xFF311E1F;
     static final int BRAND = 0xFF26A88B; // verde do no central do simbolo, igual nos dois temas
 
     private Palette(boolean dark) {
@@ -20,8 +20,8 @@ final class Palette {
             bg = 0xFF121417; surface = 0xFF1A1D22; field = 0xFF22262C; border = 0xFF2C3138; borderInput = 0xFF2C3138;
             text = 0xFFE6E8EB; text2 = 0xFF8B929B; text3 = 0xFF7C848E;
             action = 0xFF3FC28A; onAction = 0xFF0D0F12;
-            ok = 0xFF2FD158; info = 0xFF4EA4F5; warn = 0xFFE8A33D; err = 0xFFE5605B;
-            okBg = 0x1A2FD158; infoBg = 0x1F4EA4F5; warnBg = 0x1FE8A33D; errBg = 0x1FE5605B; neutralBg = 0xFF22262C;
+            ok = 0xFF3FC28A; info = 0xFF4EA4F5; warn = 0xFFE8A33D; err = 0xFFE5605B;
+            okBg = 0x1A3FC28A; infoBg = 0x1F4EA4F5; warnBg = 0x1FE8A33D; errBg = 0x1FE5605B; neutralBg = 0xFF22262C;
             route = 0xFF3FC28A; meterTrack = 0xFF0D0F12; well = 0xFF0F1114; line = 0xFF2C3138;
         } else {
             bg = 0xFFF4F6F8; surface = 0xFFFFFFFF; field = 0xFFFFFFFF; border = 0xFFD5DBE2; borderInput = 0xFF7F8A97;

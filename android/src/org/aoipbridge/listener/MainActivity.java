@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -65,6 +64,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        Fonts.load(this);
         prefs = getPreferences(MODE_PRIVATE);
         c = Palette.of(true); // sempre grafite, como os plugins e o programa do PC
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -120,7 +120,7 @@ public final class MainActivity extends Activity {
         t.setTextSize(sp);
         t.setTextColor(color);
         t.setFontFeatureSettings("tnum");
-        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setTypeface(bold ? Fonts.medium : Fonts.regular);
         parent.addView(t);
         return t;
     }
@@ -183,6 +183,7 @@ public final class MainActivity extends Activity {
 
     private TextView style(TextView t, boolean drop) {
         t.setTextColor(c.text);
+        t.setTypeface(Fonts.regular);
         t.setTextSize(16);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
@@ -217,11 +218,11 @@ public final class MainActivity extends Activity {
         names.setOrientation(LinearLayout.VERTICAL);
         names.setPadding(dp(10), 0, dp(8), 0);
         TextView title = text(names, "AoIP Escuta", 18, c.text, true);
-        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        title.setTypeface(Fonts.semibold);
         if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         String ver = version();
         TextView brand = text(names, "LIVE AUDIO TOOLS" + (ver.isEmpty() ? "" : " · v" + ver), 10, c.text3, true);
-        brand.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        brand.setTypeface(Fonts.semibold);
         brand.setLetterSpacing(0.06f);
         if (!ver.isEmpty()) brand.setContentDescription("Live Audio Tools, versão " + ver);
         head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
@@ -288,7 +289,7 @@ public final class MainActivity extends Activity {
         button = new Button(this);
         button.setAllCaps(false);
         button.setTextSize(18);
-        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setTypeface(Fonts.semibold);
         button.setStateListAnimator(null);
         button.setElevation(dp(2));
         root.addView(button, lp(-1, dp(56), dp(16)));
@@ -342,7 +343,7 @@ public final class MainActivity extends Activity {
         TextView db = text(r, "—", 13, c.text2, false);
         db.setMinWidth(dp(64));
         db.setGravity(Gravity.END);
-        db.setTypeface(Typeface.MONOSPACE);
+        db.setTypeface(Fonts.mono);
         parent.addView(r);
         return db;
     }

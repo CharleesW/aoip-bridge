@@ -10,6 +10,15 @@ use std::time::Duration;
 const PAGE: &str = include_str!("ui.html");
 const APP: &str = include_str!("app.html");
 
+/// Fontes do visual Grafite (Inter e JetBrains Mono, licenca OFL), embutidas no programa
+/// para o painel ficar igual em qualquer computador, mesmo sem internet.
+const FONTS: &[(&str, &[u8])] = &[
+    ("/fonts/Inter-Regular.woff2", include_bytes!("../../assets/fonts/Inter-Regular.woff2")),
+    ("/fonts/Inter-Medium.woff2", include_bytes!("../../assets/fonts/Inter-Medium.woff2")),
+    ("/fonts/Inter-SemiBold.woff2", include_bytes!("../../assets/fonts/Inter-SemiBold.woff2")),
+    ("/fonts/JetBrainsMono-Medium.woff2", include_bytes!("../../assets/fonts/JetBrainsMono-Medium.woff2")),
+];
+
 /// Nome do sistema como aparece no painel.
 fn os_name() -> &'static str {
     match std::env::consts::OS {
@@ -68,6 +77,16 @@ fn handle(mut conn: TcpStream, shared: &Shared) -> std::io::Result<()> {
     let local = host.starts_with("127.0.0.1") || host.starts_with("localhost");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
 
+    if local && method == "GET" {
+        if let Some((_, font)) = FONTS.iter().find(|(p, _)| *p == path) {
+            write!(
+                conn,
+                "HTTP/1.1 200 X\r\nContent-Type: font/woff2\r\nContent-Length: {}\r\nCache-Control: max-age=86400\r\nConnection: close\r\n\r\n",
+                font.len()
+            )?;
+            return conn.write_all(font);
+        }
+    }
     let (code, ctype, body) = if !local {
         (403, "text/plain", "acesso negado".to_string())
     } else if method == "GET" && path == "/" {
