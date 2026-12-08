@@ -9,12 +9,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./apk-sem-gradle.sh
-VERSION="0.4.0"
-VERSION_CODE=7
+VERSION="0.4.1"
+VERSION_CODE=8
 rm -rf build && mkdir -p build/logic build/test ../dist
 
 echo "== testes da logica (sem Android)"
-javac -nowarn -encoding UTF-8 -d build/logic src/org/aoipbridge/listener/{Sap,Rtp,JitterBuffer,Receiver}.java
+javac -nowarn -encoding UTF-8 -d build/logic src/org/aoipbridge/listener/{Sap,Rtp,JitterBuffer,Receiver,SeqTracker}.java
 javac -nowarn -encoding UTF-8 -cp build/logic -d build/test test/*.java
 java -ea -cp build/logic:build/test LogicTest
 [ "${1:-}" = "--so-testes" ] && exit 0

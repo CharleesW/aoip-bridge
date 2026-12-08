@@ -36,6 +36,22 @@ public final class LogicTest {
         check(Sap.parse(p, p.length) == null, "video ignorado");
         check(Sap.parse(new byte[]{1, 2, 3}, 3) == null && Sap.parse(new byte[64], 64) == null, "lixo");
 
+        // --- Sequencia RTP: perdas, repetidos, fora de ordem e envio que recomecou
+        SeqTracker sq = new SeqTracker();
+        check(sq.accept(100) == 0 && sq.accept(101) == 0, "seq normal");
+        check(sq.accept(104) == 2, "dois perdidos");
+        check(sq.accept(104) < 0 && sq.accept(102) < 0, "repetido e atrasado descartados");
+        check(sq.accept(105) == 0, "segue normal");
+        sq = new SeqTracker();
+        sq.accept(65535);
+        check(sq.accept(0) == 0, "volta do contador nao e perda");
+        sq = new SeqTracker();
+        sq.accept(20000);
+        int mudos = 0;
+        for (int s = 0; s < 100; s++) if (sq.accept(s) < 0) mudos++;
+        check(mudos < SeqTracker.RESTART_AFTER + 1, "bridge reiniciou (seq voltou a 0): volta a tocar logo, descartou " + mudos);
+        check(sq.accept(100) == 0, "depois de recomecar, segue normal");
+
         // --- RTP
         byte[] pkt = new byte[12 + 2 * 3 * 2]; // 2 quadros, 2 canais, L24
         pkt[0] = (byte) 0x80; pkt[1] = 97; pkt[2] = 0x12; pkt[3] = 0x34; pkt[7] = 48;
