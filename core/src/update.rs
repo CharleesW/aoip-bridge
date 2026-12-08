@@ -360,4 +360,21 @@ mod tests {
         assert!(pick_release(no_digest, "0.6.0", "AoIP-Bridge-Mac-").unwrap().is_none());
         assert!(pick_release("nao e json", "0.6.0", "x").is_err());
     }
+
+    #[test]
+    fn official_release_without_teste_suffix() {
+        // Versao oficial (tag "v0.7.14", pacote sem "-teste") e achada por quem esta na 0.7.13 de teste.
+        let sha = "b".repeat(64);
+        let json = format!(r#"[
+          {{"tag_name": "v0.7.14", "draft": false, "prerelease": false, "html_url": "https://github.com/CharleesW/aoip-bridge/releases/tag/v0.7.14",
+            "assets": [
+              {{"name": "AoIP-Escuta-Android-0.4.0.apk", "browser_download_url": "https://github.com/CharleesW/aoip-bridge/releases/download/v0.7.14/AoIP-Escuta-Android-0.4.0.apk", "digest": "sha256:{sha}"}},
+              {{"name": "AoIP-Bridge-Mac-0.7.14.zip", "browser_download_url": "https://github.com/CharleesW/aoip-bridge/releases/download/v0.7.14/AoIP-Bridge-Mac-0.7.14.zip", "digest": "sha256:{sha}"}}
+            ]}},
+          {{"tag_name": "v0.7.13-teste", "draft": false, "prerelease": true, "html_url": "x", "assets": []}}
+        ]"#);
+        let mac = pick_release(&json, "0.7.13", "AoIP-Bridge-Mac-").unwrap().unwrap();
+        assert_eq!((mac.version.as_str(), mac.asset_name.as_str()), ("0.7.14", "AoIP-Bridge-Mac-0.7.14.zip"));
+        assert!(pick_release(&json, "0.7.14", "AoIP-Bridge-Mac-").unwrap().is_none());
+    }
 }

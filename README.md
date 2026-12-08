@@ -10,8 +10,8 @@ de áudio de uma igreja e ouvir/gravar em qualquer computador ou celular da rede
 Licença: **GPL-3.0-or-later**. Projeto independente, sem vínculo com a Audinate. "Dante" é
 marca registrada da Audinate Pty Ltd e aparece aqui só para descrever a compatibilidade.
 
-> **Estado: versão de teste.** Funciona nos testes descritos abaixo, mas ainda não foi usado
-> em produção nem validado com aparelhos Dante de verdade. Leia "O que foi testado".
+> **Estado: versão 0.7.14, a primeira oficial.** Funciona nos testes descritos abaixo, mas ainda
+> não foi validado com aparelhos Dante de verdade. Leia "O que foi testado".
 
 ## O que tem aqui
 

@@ -1,5 +1,5 @@
-AoIP Bridge para Mac - versao de teste 0.7.13
-===========================================
+AoIP Bridge para Mac - versao 0.7.14
+===================================
 
 O que vem no pacote
 - AoIPBridge.driver: placa de som virtual "AoIP Bridge", 32 entradas e 32 saidas, 48 kHz.
