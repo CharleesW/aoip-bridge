@@ -17,5 +17,5 @@ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)   # [workspa
 cargo zigbuild --release -p aoip-bridge -p aoip-asio -p aoip-winvirtual --target x86_64-pc-windows-gnu
 rm -rf dist/AoIP-Bridge-Windows && mkdir -p dist/AoIP-Bridge-Windows   # so a pasta do Windows: dist/ guarda os outros pacotes
 cp target/x86_64-pc-windows-gnu/release/aoip-bridge.exe target/x86_64-pc-windows-gnu/release/aoip-winvirtual.exe target/x86_64-pc-windows-gnu/release/aoip_asio.dll windows/*.bat windows/LEIA-ME.txt dist/AoIP-Bridge-Windows/
-(cd dist && rm -f "AoIP-Bridge-Windows-$VERSION-teste.zip" && zip -q -r "AoIP-Bridge-Windows-$VERSION-teste.zip" AoIP-Bridge-Windows)
-echo "pronto: dist/AoIP-Bridge-Windows-$VERSION-teste.zip"
+(cd dist && rm -f "AoIP-Bridge-Windows-$VERSION${AOIP_SUFFIX:-}.zip" && zip -q -r "AoIP-Bridge-Windows-$VERSION${AOIP_SUFFIX:-}.zip" AoIP-Bridge-Windows)
+echo "pronto: dist/AoIP-Bridge-Windows-$VERSION${AOIP_SUFFIX:-}.zip"

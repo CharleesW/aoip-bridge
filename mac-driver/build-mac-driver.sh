@@ -50,5 +50,5 @@ codesign --force --sign - -i org.aoipbridge.mesa -r='designated => identifier "o
 codesign --force --sign - -i org.aoipbridge.virtual -r='designated => identifier "org.aoipbridge.virtual"' "$APP/Contents/MacOS/aoip-virtual"
 codesign --force --sign - -i org.aoipbridge.app -r='designated => identifier "org.aoipbridge.app"' "$APP"
 cp mac/Instalar.command mac/Desinstalar.command mac/LEIA-ME.txt dist/AoIP-Bridge-Mac/
-(cd dist && rm -f "AoIP-Bridge-Mac-$VERSION-teste.zip" && zip -q -r -y "AoIP-Bridge-Mac-$VERSION-teste.zip" AoIP-Bridge-Mac)
-echo "pronto: dist/AoIP-Bridge-Mac-$VERSION-teste.zip"
+(cd dist && rm -f "AoIP-Bridge-Mac-$VERSION${AOIP_SUFFIX:-}.zip" && zip -q -r -y "AoIP-Bridge-Mac-$VERSION${AOIP_SUFFIX:-}.zip" AoIP-Bridge-Mac)
+echo "pronto: dist/AoIP-Bridge-Mac-$VERSION${AOIP_SUFFIX:-}.zip"

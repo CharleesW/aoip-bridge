@@ -1,8 +1,8 @@
-AoIP Bridge para Windows (versao de teste 0.7.13)
-===============================================
+AoIP Bridge para Windows (versao 0.7.14)
+========================================
 
-ATENCAO: versao de teste. Testada num notebook Windows com o REAPER; ainda nao com a Ui24R
-nem num culto inteiro. Salve seus projetos antes e nao use em evento antes de testar.
+ATENCAO: antes de usar num evento, faca um teste completo com a sua mesa e o seu REAPER.
+Salve seus projetos antes.
 
 O QUE VEM NO PACOTE
 - Um programa so, "AoIP Bridge", numa janela propria (usa o Edge do Windows, sem barra de

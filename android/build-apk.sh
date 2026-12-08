@@ -13,8 +13,8 @@ fi
 if [ -d "$T/sdk" ]; then SDK="$T/sdk"; else SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"; fi
 BT="$SDK/build-tools/34.0.0"
 PLAT="$SDK/platforms/android-34/android.jar"
-VERSION="0.3.3"
-VERSION_CODE=6
+VERSION="0.4.0"
+VERSION_CODE=7
 rm -rf build && mkdir -p build/logic build/test build/classes build/dex build/gen ../dist
 
 echo "== testes da logica (sem Android)"
@@ -43,6 +43,6 @@ if [ ! -f "$KS" ]; then
     keytool -genkeypair -keystore "$KS" -storepass "$KS_PASS" -keypass "$KS_PASS" -alias "$KS_ALIAS" \
         -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AoIP Escuta teste" >/dev/null 2>&1
 fi
-OUT="../dist/AoIP-Escuta-Android-$VERSION-teste.apk"
+OUT="../dist/AoIP-Escuta-Android-$VERSION${AOIP_SUFFIX:-}.apk"   # AOIP_SUFFIX=-teste para versao de teste
 "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KS_ALIAS" --ks-pass env:KS_PASS --key-pass env:KS_PASS --out "$OUT" build/aligned.apk
 "$BT/apksigner" verify "$OUT" && echo "pronto: dist/$(basename "$OUT")"
