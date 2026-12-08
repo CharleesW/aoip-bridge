@@ -41,19 +41,10 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-      - name: Chave de assinatura (segredo opcional)
-        env:
-          KS_B64: ${{ secrets.AOIP_ANDROID_KEYSTORE_B64 }}
-        run: |
-          if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/aoip.keystore"
-            echo "Usando a chave guardada no segredo AOIP_ANDROID_KEYSTORE_B64."
-          else
-            echo "::warning::Sem o segredo AOIP_ANDROID_KEYSTORE_B64: o APK sai com uma chave provisoria e nao atualiza um app ja instalado (desinstale antes)."
-          fi
-          echo "AOIP_KEYSTORE=$RUNNER_TEMP/aoip.keystore" >> "$GITHUB_ENV"
       - name: Testes da logica e APK
         env:
+          # Segredo opcional: sem ele o APK sai com chave provisoria e nao atualiza um app ja instalado.
+          AOIP_KEYSTORE_B64: ${{ secrets.AOIP_ANDROID_KEYSTORE_B64 }}
           AOIP_KS_PASS: ${{ secrets.AOIP_ANDROID_KS_PASS || 'android' }}
           AOIP_KS_ALIAS: ${{ secrets.AOIP_ANDROID_KS_ALIAS || 'teste' }}
         run: bash android/build-apk.sh
