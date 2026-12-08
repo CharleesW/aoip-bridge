@@ -121,7 +121,7 @@ public final class Receiver {
             byte[] buf = new byte[2048];
             float[] pcm = new float[2 * 1024];
             Rtp rtp = new Rtp();
-            int lastSeq = -1;
+            SeqTracker order = new SeqTracker();
             String locked = null;
             long firstOther = 0;
             MulticastSocket s;
@@ -152,12 +152,9 @@ public final class Receiver {
                         source = locked;
                     }
                     if (!from.equals(locked) || !rtp.parse(buf, p.getLength()) || rtp.pt != f.pt) continue;
-                    if (lastSeq >= 0) {
-                        int d = (rtp.seq - lastSeq) & 0xFFFF;
-                        if (d == 0 || d > 0x8000) continue;   // repetido ou fora de ordem
-                        lost += d - 1;
-                    }
-                    lastSeq = rtp.seq;
+                    int missed = order.accept(rtp.seq);
+                    if (missed < 0) continue;                 // repetido ou fora de ordem
+                    lost += missed;
                     int frames = Rtp.decode(buf, rtp.offset, rtp.length, f.bits, f.channels, left, right, pcm);
                     float l = peakLeft, r = peakRight;
                     for (int i = 0; i < frames; i++) {
