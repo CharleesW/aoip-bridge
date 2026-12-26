@@ -80,6 +80,7 @@ fn start_core() -> Option<Arc<VirtualCard>> {
 
 #[cfg(windows)]
 fn main() {
+    aoip_engine::high_priority_process();
     let Some(card) = start_core() else { return };
     win::system_audio(card.clone());
     if !std::env::args().any(|a| a == "--tray") {
@@ -195,15 +196,24 @@ mod win {
                 let Ok(cfg) = device.default_output_config() else { continue };
                 let (ch, rate) = (cfg.channels() as usize, cfg.sample_rate().0);
                 let c = card.clone();
+                // O cpal tenta subir a prioridade da thread de captura, mas passa ao Windows o
+                // numero dela em vez do handle e nada muda: ela mesma pede, no primeiro bloco.
+                let mut realtime = false;
+                let mut feed = move |d: &[f32]| {
+                    if !std::mem::replace(&mut realtime, true) {
+                        aoip_engine::realtime_thread();
+                    }
+                    c.feed_aux(d);
+                };
                 let err = |e| eprintln!("captura do som do Windows: {e}");
                 let stream = match cfg.sample_format() {
-                    cpal::SampleFormat::F32 => device.build_input_stream(&cfg.config(), move |d: &[f32], _: &_| c.feed_aux(d), err, None),
+                    cpal::SampleFormat::F32 => device.build_input_stream(&cfg.config(), move |d: &[f32], _: &_| feed(d), err, None),
                     cpal::SampleFormat::I16 => {
                         let mut buf = Vec::new();
                         device.build_input_stream(&cfg.config(), move |d: &[i16], _: &_| {
                             buf.clear();
                             buf.extend(d.iter().map(|s| *s as f32 / 32768.0));
-                            c.feed_aux(&buf);
+                            feed(&buf);
                         }, err, None)
                     }
                     _ => continue,
