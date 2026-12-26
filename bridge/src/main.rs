@@ -279,6 +279,7 @@ fn start_engine(shared: &Arc<Shared>, host: &cpal::Host) -> Res<Engine> {
 }
 
 fn main() {
+    aoip_engine::high_priority_process();
     let args: Vec<String> = std::env::args().collect();
     let no_browser = args.iter().any(|a| a == "--no-browser");
     let port: u16 = args.iter().position(|a| a == "--port").and_then(|i| args.get(i + 1)?.parse().ok()).unwrap_or(8787);

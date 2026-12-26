@@ -14,6 +14,7 @@ O QUE VEM NO PACOTE
     - Captura (Computador -> Rede): o que o Windows toca vai para a rede
   Inicia com o Windows e fica com um icone perto do relogio (duplo clique abre a janela).
   Fechar a janela NAO para o audio.
+  Abre sempre em prioridade ALTA no Windows, para o som nao engasgar quando voce usa o PC.
 - Placa virtual SEMPRE LIGADA. Sem nenhum programa de audio usando a placa, ela nao manda
   nada para a rede (volta sozinha quando o REAPER abre).
   Clique no icone para:

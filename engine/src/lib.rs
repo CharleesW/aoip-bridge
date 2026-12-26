@@ -193,6 +193,52 @@ pub fn realtime_thread_for(_period: Duration, _busy: Duration) -> bool {
     false
 }
 
+/// Windows: poe o programa inteiro em prioridade ALTA, como no Gerenciador de Tarefas. As
+/// threads de audio ja pedem MMCSS, mas as outras (como a que captura o som do Windows)
+/// ficavam na prioridade normal e perdiam a vez quando a pessoa abria ou clicava em algo.
+/// Tambem recusa a economia de energia do Windows, que freia programas sem janela. Vale so
+/// para este processo (nao passa para os programas que ele abre) e nao pede administrador.
+#[cfg(windows)]
+pub fn high_priority_process() -> bool {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct PowerThrottling {
+        version: u32,
+        control_mask: u32,
+        state_mask: u32,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn SetPriorityClass(process: *mut c_void, class: u32) -> i32;
+        fn SetProcessInformation(process: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
+    }
+    const HIGH_PRIORITY_CLASS: u32 = 0x80;
+    const PROCESS_POWER_THROTTLING: i32 = 4;
+    const EXECUTION_SPEED: u32 = 1;
+    const IGNORE_TIMER_RESOLUTION: u32 = 4;
+    // SAFETY: chamadas da API do Windows sobre o proprio processo; `info` vive durante a chamada.
+    unsafe {
+        let me = GetCurrentProcess();
+        // Uma por vez: o Windows 10 nao conhece a segunda e recusaria as duas juntas.
+        for control_mask in [EXECUTION_SPEED, IGNORE_TIMER_RESOLUTION] {
+            let info = PowerThrottling { version: 1, control_mask, state_mask: 0 };
+            SetProcessInformation(me, PROCESS_POWER_THROTTLING, (&info as *const PowerThrottling).cast(), std::mem::size_of::<PowerThrottling>() as u32);
+        }
+        let ok = SetPriorityClass(me, HIGH_PRIORITY_CLASS) != 0;
+        if !ok {
+            eprintln!("prioridade alta: o Windows recusou ({})", std::io::Error::last_os_error());
+        }
+        ok
+    }
+}
+
+/// Fora do Windows nao ha o que mudar: as threads de audio ja pedem tempo real ao sistema.
+#[cfg(not(windows))]
+pub fn high_priority_process() -> bool {
+    false
+}
+
 /// Escuta Sync/Follow_Up/Announce e mantem o relogio compartilhado. Se nao houver nenhum
 /// relogio PTPv2 na rede, este computador passa a gerar um (veja `ptp::Election`).
 fn spawn_ptp(clock: Arc<Clock>, iface: Ipv4Addr, instance: u8) -> Res<()> {
