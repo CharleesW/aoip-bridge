@@ -220,10 +220,13 @@ pub fn high_priority_process() -> bool {
     // SAFETY: chamadas da API do Windows sobre o proprio processo; `info` vive durante a chamada.
     unsafe {
         let me = GetCurrentProcess();
-        // Uma por vez: o Windows 10 nao conhece a segunda e recusaria as duas juntas.
-        for control_mask in [EXECUTION_SPEED, IGNORE_TIMER_RESOLUTION] {
+        // As duas numa chamada so, porque uma segunda poderia desfazer a primeira. O Windows 10
+        // nao conhece a do temporizador e recusa o par: ai vai so a da velocidade.
+        for control_mask in [EXECUTION_SPEED | IGNORE_TIMER_RESOLUTION, EXECUTION_SPEED] {
             let info = PowerThrottling { version: 1, control_mask, state_mask: 0 };
-            SetProcessInformation(me, PROCESS_POWER_THROTTLING, (&info as *const PowerThrottling).cast(), std::mem::size_of::<PowerThrottling>() as u32);
+            if SetProcessInformation(me, PROCESS_POWER_THROTTLING, (&info as *const PowerThrottling).cast(), std::mem::size_of::<PowerThrottling>() as u32) != 0 {
+                break;
+            }
         }
         let ok = SetPriorityClass(me, HIGH_PRIORITY_CLASS) != 0;
         if !ok {
