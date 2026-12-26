@@ -90,13 +90,19 @@ echo %* | find "--auto" >nul && (timeout /t 8 >nul & exit /b 0)
 pause
 exit /b 0
 
-rem Copia um arquivo do pacote, com ate 10 tentativas (uma por segundo). O driver no REAPER
-rem reabre o programa sozinho: por isso ele e fechado de novo a cada tentativa.
+rem Copia um arquivo do pacote, com ate 10 tentativas (uma por segundo). Um programa aberto que
+rem carregou o driver impede gravar por cima, mas o Windows deixa mudar o nome do arquivo em
+rem uso: o antigo vira ".antigo" (sai na proxima instalacao) e o programa pega o novo ao reabrir.
 :copiar
+del /F "%DEST%\%~1.antigo" >nul 2>&1
 for /L %%N in (1,1,10) do (
+  copy /Y "%~dp0%~1" "%DEST%\" >nul 2>&1 && exit /b 0
+  if not exist "%DEST%\%~1.antigo" ren "%DEST%\%~1" "%~1.antigo" >nul 2>&1
   copy /Y "%~dp0%~1" "%DEST%\" >nul 2>&1 && exit /b 0
   taskkill /IM aoip-winvirtual.exe /F >nul 2>&1
   taskkill /IM aoip-bridge.exe /F >nul 2>&1
   ping -n 2 127.0.0.1 >nul
 )
+rem Nao deu: devolve o antigo ao lugar.
+if not exist "%DEST%\%~1" ren "%DEST%\%~1.antigo" "%~1" >nul 2>&1
 exit /b 1
