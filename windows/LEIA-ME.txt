@@ -1,4 +1,4 @@
-AoIP Bridge para Windows (versao 0.7.15)
+AoIP Bridge para Windows (versao 0.7.16)
 ========================================
 
 ATENCAO: antes de usar num evento, faca um teste completo com a sua mesa e o seu REAPER.
