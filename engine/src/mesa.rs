@@ -16,6 +16,9 @@ pub const MONITOR_PORT: u16 = 8789;
 /// Painel da placa virtual: e ele que serve a tela unica (`/app`).
 pub const APP_PORT: u16 = 8788;
 
+/// Sem resposta do painel por este tempo, o processo que abrimos esta travado.
+const MUTE_LIMIT: Duration = Duration::from_secs(45);
+
 /// O painel da mesa responde nesta porta?
 pub fn alive(port: u16) -> bool {
     http(port, "GET", "/api/ping").is_some()
@@ -97,6 +100,7 @@ fn supervise_child(shared: Arc<Shared>, exe: Option<PathBuf>, port: u16, monitor
         let mut delay = 2u64;
         let mut up_since: Option<Instant> = None;
         let mut close_until: Option<Instant> = None;
+        let mut mute_since: Option<Instant> = None;
         let mut was_wanted = state(&shared, monitor).lock().unwrap().wanted;
         loop {
             let wanted = state(&shared, monitor).lock().unwrap().wanted;
@@ -120,6 +124,17 @@ fn supervise_child(shared: Arc<Shared>, exe: Option<PathBuf>, port: u16, monitor
                 child = None;
                 not_before = Instant::now() + Duration::from_secs(delay);
                 delay = (delay * 2).min(60); // caiu de novo: espera cada vez mais
+            }
+            // Aberto por aqui e mudo ha muito tempo: travou antes de abrir o painel ou nem
+            // consegue se encerrar. Mata, e a volta seguinte abre outro.
+            if up || child.is_none() {
+                mute_since = None;
+            } else if mute_since.get_or_insert_with(Instant::now).elapsed() > MUTE_LIMIT {
+                crate::report("O programa da mesa parou de responder: encerrando para abrir de novo.");
+                if let Some(c) = &mut child {
+                    let _ = c.kill();
+                }
+                mute_since = None;
             }
             if wanted && !up && child.is_none() && Instant::now() >= not_before {
                 if let Some(exe) = &exe {

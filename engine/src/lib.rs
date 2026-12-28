@@ -45,6 +45,10 @@ pub fn report(line: &str) {
     println!("{line}");
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
     let path = std::path::Path::new(&home).join("aoip-bridge-autoteste.log");
+    // Nao cresce sem fim: passou de 2 MB, guarda como ".1" e comeca outro.
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 2_000_000) {
+        let _ = std::fs::rename(&path, path.with_extension("log.1"));
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "{} {line}", local_time());
     }
@@ -703,6 +707,26 @@ pub fn aux_flow_name(name: &str) -> String {
     format!("{name} - Saida de Audio")
 }
 
+/// Quem solta a rede, desliga. Sem isto, cada tentativa de abrir uma placa que recusa abrir
+/// (a mesa aparece no Windows, mas o driver falha) deixava mais um envio completo rodando em
+/// prioridade de tempo real: a cada 3 s, mais 4000 pacotes por segundo, ate travar o computador.
+impl Drop for Network {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Desliga o que ja ligou se `start_network` desistir no meio (ex.: porta ocupada).
+struct StopOnError(Option<Arc<Clock>>);
+
+impl Drop for StopOnError {
+    fn drop(&mut self) {
+        if let Some(c) = &self.0 {
+            c.stop.store(true, Relaxed);
+        }
+    }
+}
+
 impl Network {
     /// Desliga a rede deste motor: param o relogio, o envio, a recepcao e os anuncios, e as
     /// portas sao soltas. Usado para aplicar uma configuracao nova sem fechar o programa.
@@ -812,6 +836,7 @@ pub fn start_network(
         announcers: Mutex::new(HashMap::new()), iface, stop: AtomicBool::new(false), last_sync: AtomicI64::new(0),
         priority1: AtomicU8::new(ptp::OBSERVER_PRIORITY1),
     });
+    let mut guard = StopOnError(Some(clock.clone()));
     if selftest() {
         // Relogio local no lugar do PTP, com um identificador de grandmaster ficticio.
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -943,6 +968,7 @@ pub fn start_network(
     let aux_base = if cfg.name.trim().is_empty() { auto_name(&net::computer_name(), "") } else { name.clone() };
     shared.status.lock().unwrap().aux_name = aux_flow_name(&aux_base);
     let network = Network { clock, tx_fifo, rx_fifos, net_tx, name, aux_base, group_base: base, flow_base, own, shared: shared.clone() };
+    guard.0 = None; // deu certo: agora quem desliga e o `Network`
     Ok((network, Box::new(capture), Box::new(playback)))
 }
 

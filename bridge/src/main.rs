@@ -6,12 +6,13 @@
 //!
 //! A parte de rede fica no crate `aoip-engine`; aqui fica so a placa (cpal).
 use aoip_core::state::{Shared, SYSTEM_OUTPUT};
+use aoip_core::card::{self, CardWatch, HangWatch, SilenceWatch};
 use aoip_core::{ui, RATE};
 use aoip_engine::{mesa, open_browser, refresh_ifaces, refresh_status, report, report_stats, resolve_iface, selftest, start_network, Network, Res};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,9 +20,13 @@ use std::time::Duration;
 /// na lista de placas (abri-lo aqui so colocaria um segundo remetente no fluxo dele).
 const OWN_DRIVERS: [&str; 2] = ["AoIP Bridge ASIO", "AoIP Bridge"]; // Windows, macOS
 
-/// Chamadas da placa (entrada + saida) e aviso do sistema de que ela sumiu: o vigia
+/// Chamadas da placa e aviso do sistema de que ela sumiu: o vigia
 /// (`aoip_core::card`) usa para perceber cabo solto ou mesa reiniciando.
-static CALLS: AtomicU64 = AtomicU64::new(0);
+/// Entrada e saida contadas a parte: se so a entrada parar, a mesa ja nao manda som.
+static CALLS_IN: AtomicU64 = AtomicU64::new(0);
+static CALLS_OUT: AtomicU64 = AtomicU64::new(0);
+/// Blocos da entrada com algum som (diferente de zero).
+static SOUND: AtomicU64 = AtomicU64::new(0);
 static GONE: AtomicBool = AtomicBool::new(false);
 
 fn stream_error(what: &str, e: cpal::StreamError) {
@@ -29,6 +34,55 @@ fn stream_error(what: &str, e: cpal::StreamError) {
     if matches!(e, cpal::StreamError::DeviceNotAvailable) {
         GONE.store(true, Relaxed);
     }
+}
+
+/// Volta do laco principal, quanto ela pode demorar agora, e se o usuario pediu para fechar.
+static BEAT: AtomicU64 = AtomicU64::new(0);
+static LIMIT: AtomicU32 = AtomicU32::new(card::HANG_OPENING);
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+fn beat(limit: u32) {
+    LIMIT.store(limit, Relaxed);
+    BEAT.fetch_add(1, Relaxed);
+}
+
+/// Encerra na hora, sem passar pelo driver da placa (no Windows a saida normal avisa cada
+/// DLL, e um driver travado seguraria o programa aberto).
+fn exit_now() -> ! {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> *mut std::ffi::c_void;
+            fn TerminateProcess(process: *mut std::ffi::c_void, code: u32) -> i32;
+        }
+        // SAFETY: encerra o proprio processo.
+        unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+    }
+    std::process::exit(0)
+}
+
+/// Vigia o laco principal de outra thread: se o driver da placa o travar, reabre o programa.
+fn guard_main_loop(args: Vec<String>, drops: u32) {
+    std::thread::spawn(move || {
+        let mut watch = HangWatch::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            if !watch.stuck(BEAT.load(Relaxed), LIMIT.load(Relaxed)) {
+                continue;
+            }
+            if !CLOSING.load(Relaxed) {
+                report("O driver da placa travou e nao devolveu o controle. Encerrando a forca e abrindo de novo.");
+                relaunch(&args, Some(unix_now()), drops + 1);
+            }
+            exit_now();
+        }
+    });
+}
+
+/// O numero que vem depois de uma opcao da linha de comando (0 se nao houver).
+fn arg_number(args: &[String], name: &str) -> u64 {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)?.parse().ok()).unwrap_or(0)
 }
 
 fn unix_now() -> u64 {
@@ -154,9 +208,12 @@ where
     Ok(dev.build_input_stream(
         cfg,
         move |data: &[T], _: &cpal::InputCallbackInfo| {
-            CALLS.fetch_add(1, Relaxed);
+            CALLS_IN.fetch_add(1, Relaxed);
             buf.clear();
             buf.extend(data.iter().map(|s| f32::from_sample_(*s)));
+            if buf.iter().any(|s| *s != 0.0) {
+                SOUND.fetch_add(1, Relaxed);
+            }
             f(&buf);
         },
         |e| stream_error("entrada", e),
@@ -172,7 +229,7 @@ where
     Ok(dev.build_output_stream(
         cfg,
         move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-            CALLS.fetch_add(1, Relaxed);
+            CALLS_OUT.fetch_add(1, Relaxed);
             buf.resize(data.len(), 0.0);
             f(&mut buf);
             for (d, s) in data.iter_mut().zip(&buf) {
@@ -278,6 +335,8 @@ fn start_engine(shared: &Arc<Shared>, host: &cpal::Host) -> Res<Engine> {
     Ok(Engine { _input: input, _output: output, network })
 }
 
+const SILENT_NOTICE: &str = "A placa esta conectada, mas so chega silencio dela. Confira se os canais nao estao mudos na mesa; se nao estiverem, desligue e ligue o cabo USB.";
+
 fn main() {
     aoip_engine::high_priority_process();
     let args: Vec<String> = std::env::args().collect();
@@ -316,6 +375,9 @@ fn main() {
     }
     let conf = if monitor { ".aoip-monitor.conf" } else { ".aoip-bridge.conf" };
     let shared = Arc::new(Shared::load(std::path::Path::new(&home).join(conf)));
+    // Daqui em diante ha chamadas ao driver da placa, que podem travar.
+    let mut drops = arg_number(&args, "--quedas") as u32;
+    guard_main_loop(args.clone(), drops);
     let host = audio_host(monitor);
     *shared.devices.lock().unwrap() = list_devices(&host);
     refresh_ifaces(&shared);
@@ -334,7 +396,7 @@ fn main() {
     }
 
     // Se a mesa caiu antes (o processo anterior reiniciou por isso), guarda a hora.
-    let lost_at = args.iter().position(|a| a == "--placa-caiu").and_then(|i| args.get(i + 1)?.parse::<u64>().ok()).unwrap_or(0);
+    let lost_at = arg_number(&args, "--placa-caiu");
     shared.status.lock().unwrap().card_lost_at = lost_at;
     shared.status.lock().unwrap().mode = if monitor { "monitor" } else { "mesa" }.into();
 
@@ -342,12 +404,27 @@ fn main() {
     // Se ela cair depois (cabo solto, mesa reiniciando), este programa reabre do zero e volta
     // a esperar por ela; quando ela volta, a rede retoma sozinha com as mesmas rotas.
     let mut engine: Option<Engine> = None;
-    let mut watch: Option<aoip_core::card::CardWatch> = None;
+    let mut watch: Vec<(&AtomicU64, CardWatch)> = Vec::new();
+    let mut silence: Option<SilenceWatch> = None;
+    let mut opened = std::time::Instant::now();
+    let mut last_error = String::new(); // para nao repetir a mesma linha no registro
     let mut retry = aoip_core::card::Retry::new();
     let mut tries = 0u32;
     let mut ticks = 0u32;
+    // Abriu e caiu varias vezes seguidas: da um tempo antes de mexer no driver outra vez.
+    let wait = card::reopen_delay(drops);
+    if !wait.is_zero() {
+        report(&format!("A placa caiu {drops} vezes seguidas: esperando {} s antes de abrir de novo.", wait.as_secs()));
+        shared.status.lock().unwrap().error = format!("A placa caiu {drops} vezes seguidas. Nova tentativa em ate {} segundos.", wait.as_secs());
+        let until = std::time::Instant::now() + wait;
+        while std::time::Instant::now() < until && !shared.quit.load(Relaxed) && !shared.restart.load(Relaxed) {
+            beat(card::HANG_RUNNING);
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
     loop {
-        if engine.is_none() && retry.due(std::time::Instant::now()) {
+        beat(if engine.is_some() { card::HANG_RUNNING } else { card::HANG_OPENING });
+        if engine.is_none() && !shared.quit.load(Relaxed) && !shared.restart.load(Relaxed) && retry.due(std::time::Instant::now()) {
             let device = shared.config.lock().unwrap().device.clone();
             let first = tries == 0;
             if first || aoip_core::card::worth_retrying(&device, &OWN_DRIVERS) {
@@ -358,8 +435,18 @@ fn main() {
                 GONE.store(false, Relaxed);
                 match start_engine(&shared, &host) {
                     Ok(e) => {
+                        opened = std::time::Instant::now();
+                        watch.clear();
+                        if e._input.is_some() {
+                            watch.push((&CALLS_IN, CardWatch::new(CALLS_IN.load(Relaxed), opened)));
+                        }
+                        if e._output.is_some() {
+                            watch.push((&CALLS_OUT, CardWatch::new(CALLS_OUT.load(Relaxed), opened)));
+                        }
+                        silence = e._input.is_some().then(|| SilenceWatch::new(SOUND.load(Relaxed)));
                         engine = Some(e);
-                        watch = Some(aoip_core::card::CardWatch::new(CALLS.load(Relaxed), std::time::Instant::now()));
+                        last_error.clear();
+                        report(&format!("Placa \"{device}\" aberta (versao {}).", aoip_core::VERSION));
                         let mut st = shared.status.lock().unwrap();
                         st.error.clear();
                         if st.card_lost_at != 0 {
@@ -368,6 +455,10 @@ fn main() {
                     }
                     Err(e) => {
                         let msg = e.to_string();
+                        if !msg.is_empty() && msg != last_error {
+                            report(&format!("A placa \"{device}\" nao abriu: {msg}"));
+                            last_error = msg.clone();
+                        }
                         let again = aoip_core::card::worth_retrying(&device, &OWN_DRIVERS) && !msg.is_empty();
                         shared.status.lock().unwrap().error = if again {
                             format!("{msg} Tentando de novo a cada 3 segundos: quando a placa voltar, o som volta sozinho.")
@@ -390,24 +481,45 @@ fn main() {
             }
         }
         if shared.quit.load(Relaxed) {
+            CLOSING.store(true, Relaxed);
             std::thread::sleep(Duration::from_millis(300)); // deixa a resposta HTTP sair
-            return;
+            drop(engine.take());
+            exit_now();
         }
         // A placa caiu: solta tudo e reabre este programa do zero (no Windows o driver ASIO
         // da placa que sumiu nao volta a tocar no mesmo processo).
-        let card_lost = watch.as_mut().is_some_and(|w| w.lost(CALLS.load(Relaxed), GONE.load(Relaxed), std::time::Instant::now()));
+        let card_lost = watch.iter_mut().any(|(calls, w)| w.lost(calls.load(Relaxed), GONE.load(Relaxed), std::time::Instant::now()));
+        if engine.is_some() && !card_lost && opened.elapsed() > card::STEADY {
+            drops = 0;
+        }
         if card_lost {
             let device = shared.config.lock().unwrap().device.clone();
             report(&format!("A placa \"{device}\" parou de responder. Reabrindo e esperando ela voltar..."));
             shared.status.lock().unwrap().error = format!("A placa \"{device}\" desconectou. Esperando ela voltar...");
-            drop(engine.take());
-            relaunch(&args, Some(unix_now()));
-            return;
+            drop(engine.take()); // se o driver travar aqui, `guard_main_loop` assume
+            relaunch(&args, Some(unix_now()), drops + 1);
+            exit_now();
         }
         if shared.restart.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(300));
-            relaunch(&args, None);
-            return;
+            drop(engine.take());
+            relaunch(&args, None, 0);
+            exit_now();
+        }
+        // A mesa continua conectada, mas so manda zeros: avisa no painel e no registro.
+        match silence.as_mut().and_then(|w| w.check(SOUND.load(Relaxed), std::time::Instant::now())) {
+            Some(true) => {
+                report("A placa continua conectada, mas so manda silencio (zeros).");
+                shared.status.lock().unwrap().notice = SILENT_NOTICE.into();
+            }
+            Some(false) => {
+                report("O som da placa voltou.");
+                let mut st = shared.status.lock().unwrap();
+                if st.notice == SILENT_NOTICE {
+                    st.notice.clear();
+                }
+            }
+            None => {}
         }
         // "Saida padrao do sistema": se o sistema trocou de saida (fone ligado, HDMI), reabre
         // nela. Confere a cada ~2 s.
@@ -417,8 +529,8 @@ fn main() {
             if !now.is_empty() && now != playing {
                 report(&format!("A saida padrao do sistema mudou para \"{now}\": reabrindo nela."));
                 drop(engine.take());
-                relaunch(&args, None);
-                return;
+                relaunch(&args, None, 0);
+                exit_now();
             }
         }
         if let Some(e) = &engine {
@@ -434,13 +546,14 @@ fn main() {
     }
 }
 
-/// Abre este programa de novo com os mesmos argumentos (e a hora em que a placa caiu).
-fn relaunch(args: &[String], lost_at: Option<u64>) {
+/// Abre este programa de novo com os mesmos argumentos (e a hora em que a placa caiu, e
+/// quantas quedas seguidas ja houve).
+fn relaunch(args: &[String], lost_at: Option<u64>, drops: u32) {
     let Ok(exe) = std::env::current_exe() else { return };
     let mut keep: Vec<String> = Vec::new();
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
-        if a == "--placa-caiu" {
+        if a == "--placa-caiu" || a == "--quedas" {
             it.next();
         } else if a != "--no-browser" {
             keep.push(a.clone());
@@ -450,6 +563,9 @@ fn relaunch(args: &[String], lost_at: Option<u64>) {
     c.arg("--no-browser").args(&keep);
     if let Some(t) = lost_at {
         c.args(["--placa-caiu", &t.to_string()]);
+    }
+    if drops > 0 {
+        c.args(["--quedas", &drops.to_string()]);
     }
     #[cfg(windows)]
     {
