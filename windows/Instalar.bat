@@ -19,16 +19,19 @@ taskkill /IM aoip-winvirtual.exe /F >nul 2>&1
 taskkill /IM aoip-bridge.exe /F >nul 2>&1
 taskkill /IM aoip-winvirtual.exe /F >nul 2>&1
 if not exist "%DEST%" mkdir "%DEST%"
-copy /Y "%~dp0aoip_asio.dll" "%DEST%\" >nul
-if errorlevel 1 (
-  echo.
-  echo INSTALACAO FALHOU: nao consegui gravar o driver em "%DEST%".
-  echo Feche o REAPER e qualquer programa de audio e rode de novo.
-  pause
-  exit /b 1
+rem O Windows pode levar uns segundos para soltar o programa fechado: tenta de novo antes de
+rem desistir, e nunca diz que deu certo com a versao antiga ainda no lugar.
+for %%F in (aoip_asio.dll aoip-bridge.exe aoip-winvirtual.exe) do (
+  call :copiar "%%F"
+  if errorlevel 1 (
+    echo.
+    echo INSTALACAO FALHOU: nao consegui gravar "%%F" em "%DEST%".
+    echo Feche o REAPER e qualquer programa de audio e rode de novo.
+    if exist "%DEST%\aoip-winvirtual.exe" start "" explorer.exe "%DEST%\aoip-winvirtual.exe"
+    pause
+    exit /b 1
+  )
 )
-copy /Y "%~dp0aoip-bridge.exe" "%DEST%\" >nul
-copy /Y "%~dp0aoip-winvirtual.exe" "%DEST%\" >nul
 copy /Y "%~dp0Autoteste.bat" "%DEST%\" >nul
 copy /Y "%~dp0Desinstalar.bat" "%DEST%\" >nul
 copy /Y "%~dp0LEIA-ME.txt" "%DEST%\" >nul
@@ -85,3 +88,21 @@ echo.
 rem Atualizacao automatica (--auto): fecha sozinho depois de alguns segundos.
 echo %* | find "--auto" >nul && (timeout /t 8 >nul & exit /b 0)
 pause
+exit /b 0
+
+rem Copia um arquivo do pacote, com ate 10 tentativas (uma por segundo). Um programa aberto que
+rem carregou o driver impede gravar por cima, mas o Windows deixa mudar o nome do arquivo em
+rem uso: o antigo vira ".antigo" (sai na proxima instalacao) e o programa pega o novo ao reabrir.
+:copiar
+del /F "%DEST%\%~1.antigo" >nul 2>&1
+for /L %%N in (1,1,10) do (
+  copy /Y "%~dp0%~1" "%DEST%\" >nul 2>&1 && exit /b 0
+  if not exist "%DEST%\%~1.antigo" ren "%DEST%\%~1" "%~1.antigo" >nul 2>&1
+  copy /Y "%~dp0%~1" "%DEST%\" >nul 2>&1 && exit /b 0
+  taskkill /IM aoip-winvirtual.exe /F >nul 2>&1
+  taskkill /IM aoip-bridge.exe /F >nul 2>&1
+  ping -n 2 127.0.0.1 >nul
+)
+rem Nao deu: devolve o antigo ao lugar.
+if not exist "%DEST%\%~1" ren "%DEST%\%~1.antigo" "%~1" >nul 2>&1
+exit /b 1
